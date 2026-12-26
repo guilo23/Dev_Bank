@@ -1,120 +1,100 @@
 package com.bia.dev_bank.service;
 
 import com.bia.dev_bank.dto.payments.CardPaymentsResponse;
-import com.bia.dev_bank.dto.transaction.TransactionResponse;
 import com.bia.dev_bank.entity.Account;
 import com.bia.dev_bank.entity.CardPayments;
 import com.bia.dev_bank.entity.Transaction;
 import com.bia.dev_bank.entity.enums.PayedStatus;
-import com.bia.dev_bank.repository.AccountRepository;
+import com.bia.dev_bank.entity.enums.TransactionType;
 import com.bia.dev_bank.repository.CardPaymentsRepository;
-import com.bia.dev_bank.repository.TransactionRepository;
-import com.bia.dev_bank.utils.SecurityUtil;
+import com.bia.dev_bank.repository.CardRepository;
 import jakarta.persistence.EntityNotFoundException;
 import java.math.BigDecimal;
-import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class CardPaymentsService {
   private final CardPaymentsRepository cardPaymentsRepository;
-  private final TransactionRepository transactionRepository;
-  private final AccountRepository accountRepository;
-  private final AccountService accountService;
-  private final SecurityUtil securityUtil;
+  private final CardRepository cardRepository;
+  private final LedgerService ledger;
 
-  public CardPaymentsResponse getCardPaymentsById(Long id) {
-    var payment =
-        cardPaymentsRepository
-            .findById(id)
-            .orElseThrow(() -> new EntityNotFoundException("report not found"));
-    return new CardPaymentsResponse(payment);
+  public CardPaymentsResponse getInstallment(Long id) {
+    return cardPaymentsRepository
+        .findById(id)
+        .map(CardPaymentsResponse::new)
+        .orElseThrow(CardPaymentsService::notFound);
   }
 
-  public void updatePaidAmount(Long cardPaymentId) {
-    var payment =
-        cardPaymentsRepository
-            .findById(cardPaymentId)
-            .orElseThrow(() -> new EntityNotFoundException("report not found"));
-    BigDecimal totalPaid =
-        payment.getTransactions().stream()
-            .map(t -> t.getAmount() != null ? t.getAmount() : BigDecimal.ZERO)
-            .reduce(BigDecimal.ZERO, BigDecimal::add);
-    System.out.println(totalPaid);
-    payment.setPaidAmount(totalPaid);
-    updateCardPaymentStatus(payment);
-    cardPaymentsRepository.save(payment);
+  public List<CardPaymentsResponse> getInstallmentsByCard(Long cardId) {
+    return cardPaymentsRepository.findByCardIdOrderByDueDateAscIdAsc(cardId).stream()
+        .map(CardPaymentsResponse::new)
+        .toList();
   }
 
-  public List<CardPaymentsResponse> getCardPaymentsreportByid(Long id) {
-    var payments = cardPaymentsRepository.findAllByCardId(id);
-    return payments.stream().map(CardPaymentsResponse::new).toList();
+  public List<CardPaymentsResponse> getBill(Long cardId, YearMonth month) {
+    return openInstallments(cardId, month).stream().map(CardPaymentsResponse::new).toList();
   }
 
+  /** Pays an installment, fully or in part. */
   @Transactional
-  public TransactionResponse addTransactionToCardPayments(
-      Long cardPaymentId, BigDecimal payedValue) {
-    var cardVerify = cardPaymentsRepository.findById(cardPaymentId);
-    var accountNumber = cardVerify.get().getCard().getAccount().getAccountNumber();
-    var custumerId = securityUtil.getCurrentUserId();
-    Account acc =
-        accountRepository
-            .findByAccountNumber(accountNumber)
-            .orElseThrow(() -> new EntityNotFoundException("account not found"));
-
-    if (!acc.getCustomer().getId().equals(custumerId)) {
-      throw new AccessDeniedException("permission denied");
-    }
-
-    var payment =
-        cardPaymentsRepository
-            .findById(cardPaymentId)
-            .orElseThrow(() -> new EntityNotFoundException("report not found"));
+  public CardPaymentsResponse payInstallment(Long id, BigDecimal amount) {
     var account =
-        accountRepository
-            .findByAccountNumber(payment.getCard().getAccount().getAccountNumber())
-            .orElseThrow(() -> new EntityNotFoundException("not found"));
-    var card = payment.getCard();
-    var transaction =
-        new Transaction(null, payedValue, null, account, null, payment, LocalDate.now());
-    accountService.debit(account.getAccountNumber(), payedValue);
-    Transaction saved = transactionRepository.save(transaction);
-    payment.getTransactions().add(saved);
-    updatePaidAmount(payment.getId());
-    card.setCardBilling(card.getCardBilling().subtract(payedValue));
-    return new TransactionResponse(
-        saved.getAmount(),
-        "",
-        saved.getOriginAccount().getCustomer().getName(),
-        saved.getTransactionDate());
+        ledger.lock(
+            cardPaymentsRepository
+                .findAccountNumberById(id)
+                .orElseThrow(CardPaymentsService::notFound));
+    var installment =
+        cardPaymentsRepository.findById(id).orElseThrow(CardPaymentsService::notFound);
+    pay(installment, amount, account);
+    return new CardPaymentsResponse(installment);
   }
 
-  public List<CardPaymentsResponse> getActualBilling(Long cardId, String month) {
-    var payments =
-        cardPaymentsRepository
-            .findByCardIdAndMonth(cardId, month)
-            .orElseThrow(() -> new EntityNotFoundException(""));
-    return payments.stream().map(CardPaymentsResponse::new).toList();
-  }
-
-  public void updateCardPaymentStatus(CardPayments payment) {
-    BigDecimal expected =
-        payment.getInstallmentAmount() != null ? payment.getInstallmentAmount() : BigDecimal.ZERO;
-    BigDecimal paid = payment.getPaidAmount() != null ? payment.getPaidAmount() : BigDecimal.ZERO;
-
-    LocalDate today = LocalDate.now();
-
-    if (paid.compareTo(expected) >= 0) {
-      payment.setPaid(PayedStatus.PAYED);
-      payment.setPaymentDate(today);
-    } else if (paid.compareTo(expected) < 0) {
-      payment.setPaid(PayedStatus.PARTIAL);
-      payment.setPaymentDate(today);
+  /** Pays everything still open in the month, or nothing at all if the balance is not enough. */
+  @Transactional
+  public List<CardPaymentsResponse> payBill(Long cardId, YearMonth month) {
+    var account =
+        ledger.lock(
+            cardRepository
+                .findAccountNumberById(cardId)
+                .orElseThrow(() -> new EntityNotFoundException("Cartão não encontrado")));
+    var installments = openInstallments(cardId, month);
+    if (installments.isEmpty()) {
+      throw new EntityNotFoundException("Nenhuma parcela em aberto nesse mês");
     }
+    installments.forEach(installment -> pay(installment, installment.outstanding(), account));
+    return installments.stream().map(CardPaymentsResponse::new).toList();
+  }
+
+  private void pay(CardPayments installment, BigDecimal amount, Account account) {
+    installment.pay(amount);
+    installment.getCard().releaseLimit(amount);
+    ledger.post(
+        Transaction.builder()
+            .type(TransactionType.CARD_PAYMENT)
+            .description(
+                "%s (%d/%d)"
+                    .formatted(
+                        installment.getProductName(),
+                        installment.getInstallmentNumber(),
+                        installment.getInstallmentCount()))
+            .amount(amount)
+            .originAccount(account)
+            .cardPayment(installment)
+            .build());
+  }
+
+  private List<CardPayments> openInstallments(Long cardId, YearMonth month) {
+    return cardPaymentsRepository.findByCardIdAndPaidNotAndDueDateBetweenOrderByDueDateAscIdAsc(
+        cardId, PayedStatus.PAYED, month.atDay(1), month.atEndOfMonth());
+  }
+
+  private static EntityNotFoundException notFound() {
+    return new EntityNotFoundException("Parcela não encontrada");
   }
 }

@@ -7,5 +7,5 @@ import java.math.BigDecimal;
 
 public record AccountUpdate(
     AccountType AccountType,
-    @NotNull @DecimalMin(value = "0.00", message = "The balance must be at least 0.00")
+    @NotNull @DecimalMin(value = "0.00", message = "O saldo não pode ser negativo")
         BigDecimal currentBalance) {}

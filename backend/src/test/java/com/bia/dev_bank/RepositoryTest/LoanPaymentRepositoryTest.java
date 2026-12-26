@@ -13,7 +13,6 @@ import com.bia.dev_bank.repository.LoanPaymentsRepository;
 import com.bia.dev_bank.repository.LoanRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -34,15 +33,7 @@ public class LoanPaymentRepositoryTest {
   void shouldSaveLoan() {
     Customer customer =
         new Customer(
-            null,
-            "Ana",
-            "ana@mail.com",
-            "1234",
-            "1990-01-01",
-            "11111111111",
-            "11999999999",
-            "",
-            null);
+            null, "Ana", "ana@mail.com", "1234", "1990-01-01", "11111111111", "11999999999", "");
     customer = customerRepository.save(customer);
 
     Loan loan =
@@ -55,15 +46,13 @@ public class LoanPaymentRepositoryTest {
             new BigDecimal(0.0),
             new BigDecimal(0.0),
             new BigDecimal(0.1),
-            customer,
-            List.of());
-    loan.calculatedLoanDetails();
+            customer);
 
     Loan saved = loanRepository.save(loan);
-    loanRepository.delete(loan);
     var loanPayments =
         new LoanPayments(
             null,
+            1,
             LocalDate.now(),
             PayedStatus.TO_PAY,
             new BigDecimal(500),
@@ -71,8 +60,7 @@ public class LoanPaymentRepositoryTest {
             new BigDecimal(0.2),
             new BigDecimal(500),
             null,
-            loan,
-            List.of());
+            loan);
 
     var saves = loanPaymentsRepository.save(loanPayments);
 
@@ -91,8 +79,7 @@ public class LoanPaymentRepositoryTest {
             "USER",
             "1990-01-01",
             "11111111111",
-            "11999999999",
-            null);
+            "11999999999");
     customer = customerRepository.save(customer);
     Loan loan =
         new Loan(
@@ -104,13 +91,12 @@ public class LoanPaymentRepositoryTest {
             new BigDecimal(0.0),
             new BigDecimal(0.0),
             new BigDecimal(0.1),
-            customer,
-            List.of());
-    loan.calculatedLoanDetails();
+            customer);
     Loan saved = loanRepository.save(loan);
     var loanPayments =
         new LoanPayments(
             null,
+            1,
             LocalDate.now(),
             PayedStatus.TO_PAY,
             new BigDecimal(500),
@@ -118,8 +104,7 @@ public class LoanPaymentRepositoryTest {
             new BigDecimal(0.2),
             new BigDecimal(500),
             null,
-            loan,
-            List.of());
+            loan);
 
     var saves = loanPaymentsRepository.save(loanPayments);
 

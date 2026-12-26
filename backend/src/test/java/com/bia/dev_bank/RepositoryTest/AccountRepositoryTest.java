@@ -9,8 +9,6 @@ import com.bia.dev_bank.repository.AccountRepository;
 import com.bia.dev_bank.repository.CustomerRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,8 +35,7 @@ public class AccountRepositoryTest {
             "1985-01-01",
             "111.222.333-44",
             "11999999999",
-            "USER",
-            List.of());
+            "USER");
     customer = customerRepository.save(customer);
   }
 
@@ -49,9 +46,6 @@ public class AccountRepositoryTest {
             "12345678-9",
             customer,
             AccountType.CHECKING,
-            new ArrayList<>(),
-            new ArrayList<>(),
-            new ArrayList<>(),
             BigDecimal.valueOf(500.0),
             LocalDate.now());
     var saved = accountRepository.save(account);
@@ -68,9 +62,6 @@ public class AccountRepositoryTest {
             "12345678-9",
             customer,
             AccountType.CHECKING,
-            new ArrayList<>(),
-            new ArrayList<>(),
-            new ArrayList<>(),
             BigDecimal.valueOf(500.0),
             LocalDate.now());
     var saved = accountRepository.save(account);

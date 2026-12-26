@@ -1,19 +1,19 @@
 package com.bia.dev_bank.serviceTest;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
-import com.bia.dev_bank.dto.report.StatementResponse;
 import com.bia.dev_bank.dto.transaction.TransactionRequest;
 import com.bia.dev_bank.dto.transaction.TransactionResponse;
-import com.bia.dev_bank.entity.Account;
-import com.bia.dev_bank.entity.Customer;
-import com.bia.dev_bank.entity.Transaction;
-import com.bia.dev_bank.repository.AccountRepository;
-import com.bia.dev_bank.repository.TransactionRepository;
-import com.bia.dev_bank.service.AccountService;
+import com.bia.dev_bank.entity.*;
+import com.bia.dev_bank.entity.enums.TransactionType;
+import com.bia.dev_bank.exception.BusinessRuleException;
+import com.bia.dev_bank.repository.*;
+import com.bia.dev_bank.service.LedgerService;
 import com.bia.dev_bank.service.TransactionService;
-import com.bia.dev_bank.utils.SecurityUtil;
+import jakarta.persistence.EntityNotFoundException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -21,269 +21,139 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.context.ActiveProfiles;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 
 @ExtendWith(MockitoExtension.class)
-@ActiveProfiles("test")
 public class TransactionServiceTest {
-
-  @InjectMocks private TransactionService transactionService;
-
   @Mock private TransactionRepository transactionRepository;
-
-  @Mock private SecurityUtil securityUtil;
-
   @Mock private AccountRepository accountRepository;
 
-  @Mock private AccountService accountService;
-
+  private TransactionService transactionService;
   private Account originAccount;
   private Account destinyAccount;
-  private Customer originCustomer;
-  private Customer destinyCustomer;
 
   @BeforeEach
   void setup() {
-    originCustomer = new Customer();
-    originCustomer.setId(1L);
-    originCustomer.setName("Carlos");
+    transactionService =
+        new TransactionService(
+            transactionRepository, new LedgerService(accountRepository, transactionRepository));
+    originAccount = account("123", "Carlos");
+    destinyAccount = account("456", "Maria");
+  }
 
-    destinyCustomer = new Customer();
-    destinyCustomer.setId(2L);
-    destinyCustomer.setName("Maria");
+  private static Account account(String number, String owner) {
+    var customer = new Customer();
+    customer.setName(owner);
+    var account = new Account();
+    account.setAccountNumber(number);
+    account.setCustomer(customer);
+    account.setCurrentBalance(new BigDecimal("500"));
+    return account;
+  }
 
-    originAccount = new Account();
-    originAccount.setAccountNumber("123");
-    originAccount.setCustomer(originCustomer);
+  private static Transaction transaction(String amount, Account origin, Account destiny) {
+    return Transaction.builder()
+        .id(1L)
+        .type(TransactionType.TRANSFER)
+        .amount(new BigDecimal(amount))
+        .originAccount(origin)
+        .destinyAccount(destiny)
+        .transactionDate(LocalDate.of(2025, 6, 10))
+        .build();
+  }
 
-    destinyAccount = new Account();
-    destinyAccount.setAccountNumber("456");
-    destinyAccount.setCustomer(destinyCustomer);
-
-    lenient().when(securityUtil.getCurrentUserId()).thenReturn(1L);
+  private void statementOf123Has(Transaction... transactions) {
+    when(transactionRepository.findStatement(eq("123"), any(Pageable.class)))
+        .thenReturn(new PageImpl<>(List.of(transactions)));
   }
 
   @Test
   void shouldCreateTransactionSuccessfully() {
-    TransactionRequest request = new TransactionRequest(BigDecimal.valueOf(100.00), "456");
-    Transaction savedTransaction =
-        new Transaction(
-            1L,
-            BigDecimal.valueOf(100.00),
-            destinyAccount,
-            originAccount,
-            null,
-            null,
-            LocalDate.now());
+    when(accountRepository.findForUpdate("123")).thenReturn(Optional.of(originAccount));
+    when(accountRepository.findForUpdate("456")).thenReturn(Optional.of(destinyAccount));
+    when(transactionRepository.save(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
 
-    when(accountRepository.findByAccountNumber("123")).thenReturn(Optional.of(originAccount));
-    when(accountRepository.findByAccountNumber("456")).thenReturn(Optional.of(destinyAccount));
-    when(transactionRepository.save(any(Transaction.class))).thenReturn(savedTransaction);
+    TransactionResponse response =
+        transactionService.transfer(new TransactionRequest(new BigDecimal("100"), "456"), "123");
 
-    TransactionResponse response = transactionService.createTransaction(request, "123");
-
-    assertEquals(BigDecimal.valueOf(100.00), response.amount());
-    assertEquals("Carlos", response.receiverName());
+    assertEquals(new BigDecimal("100"), response.amount());
+    assertEquals("Carlos", response.senderName());
+    assertEquals("Maria", response.receiverName());
     assertNotNull(response.transactionDate());
-
-    verify(accountService).debit("123", BigDecimal.valueOf(100.00));
-    verify(accountService).credit("456", BigDecimal.valueOf(100.00));
+    assertEquals(new BigDecimal("400"), originAccount.getCurrentBalance());
+    assertEquals(new BigDecimal("600"), destinyAccount.getCurrentBalance());
     verify(transactionRepository).save(any(Transaction.class));
   }
 
   @Test
-  void shouldThrowExceptionWhenOriginAccountNotFound() {
-    TransactionRequest request = new TransactionRequest(BigDecimal.valueOf(50.00), "456");
+  void shouldRejectTransferToTheSameAccount() {
+    assertThrows(
+        BusinessRuleException.class,
+        () -> transactionService.transfer(new TransactionRequest(BigDecimal.TEN, "123"), "123"));
+  }
 
-    when(accountRepository.findByAccountNumber("123")).thenReturn(Optional.empty());
+  @Test
+  void shouldThrowExceptionWhenOriginAccountNotFound() {
+    when(accountRepository.findForUpdate("123")).thenReturn(Optional.empty());
 
     assertThrows(
-        RuntimeException.class, () -> transactionService.createTransaction(request, "123"));
+        EntityNotFoundException.class,
+        () -> transactionService.transfer(new TransactionRequest(BigDecimal.TEN, "456"), "123"));
   }
 
   @Test
   void shouldReturnTransactionById() {
     when(transactionRepository.findById(1L))
-        .thenReturn(
-            Optional.of(
-                new Transaction(
-                    1L,
-                    BigDecimal.valueOf(75.00),
-                    destinyAccount,
-                    originAccount,
-                    null,
-                    null,
-                    LocalDate.now())));
-    when(accountRepository.findByAccountNumber("123")).thenReturn(Optional.of(originAccount));
+        .thenReturn(Optional.of(transaction("75", originAccount, destinyAccount)));
 
-    TransactionResponse response = transactionService.getTransactionById(1L);
+    TransactionResponse response = transactionService.getTransaction(1L);
 
-    assertEquals(BigDecimal.valueOf(75.00), response.amount());
+    assertEquals(new BigDecimal("75"), response.amount());
     assertEquals("Maria", response.receiverName());
   }
 
   @Test
   void shouldReturnTransactionsByAccountNumber() {
-    when(accountRepository.findByAccountNumber("123")).thenReturn(Optional.of(originAccount));
-    when(transactionRepository.findTransactionsByOriginAccountAccountNumber("123"))
-        .thenReturn(
-            List.of(
-                new Transaction(
-                    1L,
-                    BigDecimal.valueOf(30.00),
-                    destinyAccount,
-                    originAccount,
-                    null,
-                    null,
-                    LocalDate.now())));
+    statementOf123Has(transaction("30", originAccount, destinyAccount));
 
-    List<TransactionResponse> responses = transactionService.getTransactionByAccountNumber("123");
+    List<TransactionResponse> responses = transactionService.getStatement("123");
 
     assertEquals(1, responses.size());
-    assertEquals(BigDecimal.valueOf(30.00), responses.get(0).amount());
+    assertEquals(new BigDecimal("30"), responses.get(0).amount());
   }
 
   @Test
   void shouldReturnStatementForValidDestinyAccount() {
-    String accountNumber = "000001";
+    statementOf123Has(transaction("200", originAccount, destinyAccount));
 
-    Customer originCustomer = new Customer();
-    originCustomer.setId(1L);
+    var response = transactionService.getStatement("123").get(0);
 
-    Account originAccount = new Account();
-    originAccount.setAccountNumber(accountNumber);
-    originAccount.setCustomer(originCustomer);
-
-    Customer destinyCustomer = new Customer();
-    destinyCustomer.setName("João");
-
-    Account destinyAccount = new Account();
-    destinyAccount.setCustomer(destinyCustomer);
-
-    Transaction transaction = new Transaction();
-    transaction.setAmount(new BigDecimal("200.00"));
-    transaction.setTransactionDate(LocalDate.of(2025, 6, 10));
-    transaction.setDestinyAccount(destinyAccount);
-
-    when(accountRepository.findByAccountNumber(accountNumber))
-        .thenReturn(Optional.of(originAccount));
-    when(transactionRepository.findTransactionsByOriginAccountAccountNumber(accountNumber))
-        .thenReturn(List.of(transaction));
-
-    List<StatementResponse> responses =
-        transactionService.getStatementByAccountNumber(accountNumber);
-
-    assertEquals(1, responses.size());
-    StatementResponse response = responses.get(0);
-    assertEquals("transaction between accounts", response.type());
-    assertEquals(new BigDecimal("200.00"), response.amount());
-    assertEquals(LocalDate.of(2025, 6, 10), response.timeStamp());
-    assertEquals("transaction of R$200,00 to João", response.description());
+    assertEquals(TransactionType.TRANSFER, response.type());
+    assertEquals(LocalDate.of(2025, 6, 10), response.transactionDate());
+    assertEquals("456", response.destinyAccountNumber());
+    assertEquals("Maria", response.receiverName());
   }
 
   @Test
   void shouldHandleNullDestinyAccountOrCustomer() {
-    String accountNumber = "000002";
+    statementOf123Has(transaction("150", originAccount, null));
 
-    Account account = new Account();
-    Customer customer = new Customer();
-    customer.setId(1L);
-    account.setCustomer(customer);
+    var response = transactionService.getStatement("123").get(0);
 
-    Transaction transaction = new Transaction();
-    transaction.setAmount(new BigDecimal("150.00"));
-    transaction.setTransactionDate(LocalDate.of(2025, 6, 11));
-    transaction.setDestinyAccount(null);
-
-    when(accountRepository.findByAccountNumber(accountNumber)).thenReturn(Optional.of(account));
-    when(transactionRepository.findTransactionsByOriginAccountAccountNumber(accountNumber))
-        .thenReturn(List.of(transaction));
-
-    List<StatementResponse> responses =
-        transactionService.getStatementByAccountNumber(accountNumber);
-
-    assertEquals(1, responses.size());
-    StatementResponse response = responses.get(0);
-    assertEquals("transaction between accounts", response.type());
-    assertEquals(new BigDecimal("150.00"), response.amount());
-    assertEquals(LocalDate.of(2025, 6, 11), response.timeStamp());
-    assertEquals("transaction of R$150,00 to unknow account", response.description());
-  }
-
-  @Test
-  void shouldReturnAllTransactions() {
-    when(transactionRepository.findAll())
-        .thenReturn(
-            List.of(
-                new Transaction(
-                    1L,
-                    BigDecimal.valueOf(10.00),
-                    destinyAccount,
-                    originAccount,
-                    null,
-                    null,
-                    LocalDate.now())));
-
-    List<TransactionResponse> responses = transactionService.getAllTransactions();
-
-    assertEquals(1, responses.size());
-    assertEquals("Maria", responses.get(0).receiverName());
-  }
-
-  @Test
-  void shouldDeleteTransactionById() {
-    when(transactionRepository.findById(1L))
-        .thenReturn(
-            Optional.of(
-                new Transaction(
-                    1L,
-                    BigDecimal.valueOf(50.00),
-                    destinyAccount,
-                    originAccount,
-                    null,
-                    null,
-                    LocalDate.now())));
-    when(accountRepository.findByAccountNumber("123")).thenReturn(Optional.of(originAccount));
-
-    transactionService.transactionDelete(1L);
-    verify(transactionRepository).deleteById(1L);
+    assertEquals(new BigDecimal("150"), response.amount());
+    assertNull(response.destinyAccountNumber());
+    assertNull(response.receiverName());
   }
 
   @Test
   void shouldGetAllTransactionsForAccount() {
-    String accountNumber = "123";
-    Transaction transaction1 =
-        new Transaction(
-            1L,
-            BigDecimal.valueOf(100.00),
-            destinyAccount,
-            originAccount,
-            null,
-            null,
-            LocalDate.now());
-    Transaction transaction2 =
-        new Transaction(
-            2L,
-            BigDecimal.valueOf(200.00),
-            originAccount,
-            destinyAccount,
-            null,
-            null,
-            LocalDate.now());
+    statementOf123Has(
+        transaction("100", originAccount, destinyAccount),
+        transaction("200", destinyAccount, originAccount));
 
-    when(transactionRepository.findByOriginAccountAccountNumberOrderByTransactionDateDesc(
-            accountNumber))
-        .thenReturn(List.of(transaction1));
-    when(transactionRepository.findByDestinyAccountAccountNumberOrderByTransactionDateDesc(
-            accountNumber))
-        .thenReturn(List.of(transaction2));
-
-    List<TransactionResponse> responses =
-        transactionService.getAllTransactionsForAccount(accountNumber);
-
-    assertEquals(2, responses.size());
+    assertEquals(2, transactionService.getStatement("123").size());
   }
 }

@@ -6,23 +6,27 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 public record LoanPaymentsResponse(
-    BigDecimal LoanAmount,
+    Long id,
+    Long loanId,
+    int installmentNumber,
     LocalDate scheduledPaymentDate,
-    PayedStatus payedStatus,
+    PayedStatus status,
     BigDecimal paymentAmount,
     BigDecimal principalAmount,
     BigDecimal interestAmount,
     BigDecimal paidAmount,
     LocalDate paidDate) {
-  public LoanPaymentsResponse(LoanPayments loanPayments) {
+  public LoanPaymentsResponse(LoanPayments payment) {
     this(
-        loanPayments.getLoan().getLoanAmount(),
-        loanPayments.getScheduledPaymentDate(),
-        loanPayments.getPayedStatus(),
-        loanPayments.getPaymentAmount(),
-        loanPayments.getPrincipalAmount(),
-        loanPayments.getInterestAmount(),
-        loanPayments.getPaidAmount(),
-        loanPayments.getPaidDate());
+        payment.getLoanPaymentId(),
+        payment.getLoan().getId(),
+        payment.getInstallmentNumber(),
+        payment.getScheduledPaymentDate(),
+        payment.getPayedStatus(),
+        payment.getPaymentAmount(),
+        payment.getPrincipalAmount(),
+        payment.getInterestAmount(),
+        payment.getPaidAmount(),
+        payment.getPaidDate());
   }
 }

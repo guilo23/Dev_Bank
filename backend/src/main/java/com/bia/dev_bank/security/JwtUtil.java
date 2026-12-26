@@ -5,57 +5,54 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.security.Keys;
-import java.security.Key;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.Map;
+import javax.crypto.SecretKey;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 
 @Component
 public class JwtUtil {
+  private static final Logger LOG = LoggerFactory.getLogger(JwtUtil.class);
 
-  private static final String SECRET_KEY = "01234567890123456789012345678901";
-  private static final long EXPIRATION_TIME = 1000 * 60 * 60 * 24; // 24 hours
+  private final SecretKey key;
+  private final Duration expiration;
 
-  private Key getSignKey() {
-    return Keys.hmacShaKeyFor(SECRET_KEY.getBytes());
+  public JwtUtil(
+      @Value("${jwt.secret:}") String secret, @Value("${jwt.expiration:1h}") Duration expiration) {
+    this.key = buildKey(secret);
+    this.expiration = expiration;
+  }
+
+  /** Without a configured secret, a random one is used: safe, but tokens die with the process. */
+  private static SecretKey buildKey(String secret) {
+    if (secret.isBlank()) {
+      LOG.warn("JWT_SECRET is not set: using a random key, tokens will not survive a restart");
+      return Keys.secretKeyFor(SignatureAlgorithm.HS256);
+    }
+    return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
   }
 
   public String generateToken(UserDetails userDetails) {
     CustomUserDetails user = (CustomUserDetails) userDetails;
-
-    Map<String, Object> claims = new HashMap<>();
-    claims.put("customerId", user.getId());
-
+    Date now = new Date();
     return Jwts.builder()
-        .setClaims(claims)
+        .setClaims(Map.of("customerId", user.getId()))
         .setSubject(user.getUsername())
-        .setIssuedAt(new Date())
-        .setExpiration(new Date(System.currentTimeMillis() + EXPIRATION_TIME))
-        .signWith(getSignKey(), SignatureAlgorithm.HS256)
+        .setIssuedAt(now)
+        .setExpiration(new Date(now.getTime() + expiration.toMillis()))
+        .signWith(key, SignatureAlgorithm.HS256)
         .compact();
   }
 
-  public Long extractCustomerId(String token) {
-    Claims claims = extractAllClaims(token);
-    return claims.get("customerId", Long.class);
-  }
-
-  private Claims extractAllClaims(String token) {
-    return Jwts.parserBuilder().setSigningKey(getSignKey()).build().parseClaimsJws(token).getBody();
-  }
-
-  public boolean isTokenValid(String token, UserDetails userDetails) {
-    String username = extractUsername(token);
-    return username.equals(userDetails.getUsername()) && !isTokenExpired(token);
-  }
-
+  /** Verifies signature and expiration, throwing a JwtException when the token is not valid. */
   public String extractUsername(String token) {
-    return extractAllClaims(token).getSubject();
-  }
-
-  private boolean isTokenExpired(String token) {
-    return extractAllClaims(token).getExpiration().before(new Date());
+    Claims claims = Jwts.parserBuilder().setSigningKey(key).build().parseClaimsJws(token).getBody();
+    return claims.getSubject();
   }
 }

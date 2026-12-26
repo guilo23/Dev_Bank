@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.bia.dev_bank.entity.Account;
 import com.bia.dev_bank.entity.Customer;
 import com.bia.dev_bank.entity.Transaction;
+import com.bia.dev_bank.entity.enums.AccountType;
+import com.bia.dev_bank.entity.enums.TransactionType;
 import com.bia.dev_bank.repository.AccountRepository;
 import com.bia.dev_bank.repository.CustomerRepository;
 import com.bia.dev_bank.repository.TransactionRepository;
@@ -31,52 +33,52 @@ public class TransactionRepositoryTest {
 
   @BeforeEach
   void setup() {
-    originCustomer = new Customer();
-    originCustomer.setName("Carlos");
+    originCustomer = customer("Carlos", "1");
+    destinyCustomer = customer("Maria", "2");
+    originAccount = account("123", originCustomer);
+    destinyAccount = account("456", destinyCustomer);
+  }
 
-    destinyCustomer = new Customer();
-    destinyCustomer.setName("Maria");
+  private Customer customer(String name, String cpf) {
+    return customerRepository.save(
+        new Customer(
+            null, name, name + "@mail.com", "pass", "USER", "1990-01-01", cpf, "11999999999"));
+  }
 
-    originAccount = new Account();
-    originAccount.setAccountNumber("123");
-    originAccount.setCustomer(originCustomer);
-
-    destinyAccount = new Account();
-    destinyAccount.setAccountNumber("456");
-    destinyAccount.setCustomer(destinyCustomer);
+  private Account account(String number, Customer owner) {
+    return accountRepository.save(
+        new Account(number, owner, AccountType.CHECKING, BigDecimal.TEN, LocalDate.now()));
   }
 
   @Test
   void shouldfindAndSaveAccount() {
     var transaction =
-        new Transaction(
-            null,
-            BigDecimal.valueOf(100.00),
-            originAccount,
-            destinyAccount,
-            null,
-            null,
-            LocalDate.now());
+        Transaction.builder()
+            .type(TransactionType.TRANSFER)
+            .amount(BigDecimal.valueOf(100.00))
+            .originAccount(originAccount)
+            .destinyAccount(destinyAccount)
+            .transactionDate(LocalDate.now())
+            .build();
     var saved = transactionRepository.save(transaction);
     assertNotNull(saved.getId());
     var found = transactionRepository.findById(transaction.getId()).orElse(null);
     assertNotNull(found);
-    assertEquals("Carlos", found.getDestinyAccount().getCustomer().getName());
+    assertEquals("Maria", found.getDestinyAccount().getCustomer().getName());
     assertEquals(BigDecimal.valueOf(100.00), found.getAmount());
-    assertEquals("Maria", found.getOriginAccount().getCustomer().getName());
+    assertEquals("Carlos", found.getOriginAccount().getCustomer().getName());
   }
 
   @Test
   void ShouldDeleteAccount() {
     var transaction =
-        new Transaction(
-            null,
-            BigDecimal.valueOf(100.00),
-            originAccount,
-            destinyAccount,
-            null,
-            null,
-            LocalDate.now());
+        Transaction.builder()
+            .type(TransactionType.TRANSFER)
+            .amount(BigDecimal.valueOf(100.00))
+            .originAccount(originAccount)
+            .destinyAccount(destinyAccount)
+            .transactionDate(LocalDate.now())
+            .build();
     var saved = transactionRepository.save(transaction);
     transactionRepository.delete(transaction);
     assertTrue(transactionRepository.findById(transaction.getId()).isEmpty());

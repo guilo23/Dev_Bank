@@ -1,14 +1,21 @@
 package com.bia.dev_bank.dto.loan;
 
 import com.bia.dev_bank.entity.enums.LoanType;
-import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 
 public record LoanRequest(
-    @NotNull BigDecimal loanAmount,
-    @NotNull @DecimalMin(value = "0.00", message = "the interestRate need to be greater than zero")
+    @NotBlank(message = "Escolha a conta que recebe o dinheiro") String accountNumber,
+    @NotNull(message = "Informe o valor")
+        @DecimalMin(value = "100.00", message = "O valor mínimo é R$ 100,00")
+        @Digits(integer = 10, fraction = 2, message = "Use até duas casas decimais")
+        BigDecimal loanAmount,
+    @NotNull(message = "Informe a taxa")
+        @DecimalMin(value = "0.00", message = "A taxa não pode ser negativa")
+        @DecimalMax(value = "1.00", message = "A taxa máxima é 1.00 (100%)")
+        @Digits(integer = 1, fraction = 4, message = "Use até quatro casas decimais")
         BigDecimal interestRate,
-    @NotNull @Min(value = 1, message = "a minimum of intallments is at least 1") int installments,
-    @NotNull(message = "need to choose a valid type of loan") LoanType loanType) {}
+    @Min(value = 1, message = "O mínimo é 1 parcela")
+        @Max(value = 120, message = "O máximo são 120 parcelas")
+        int installments,
+    @NotNull(message = "Escolha o tipo do empréstimo") LoanType loanType) {}

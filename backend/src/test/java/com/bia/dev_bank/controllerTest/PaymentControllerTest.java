@@ -1,30 +1,28 @@
 package com.bia.dev_bank.controllerTest;
 
-import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import com.bia.dev_bank.controller.PaymentController;
-import com.bia.dev_bank.dto.payments.CardPaymentsResponse;
-import com.bia.dev_bank.entity.LoanPayments;
-import com.bia.dev_bank.entity.enums.PayedStatus;
-import com.bia.dev_bank.security.CustomDetailService;
-import com.bia.dev_bank.security.JwtUtil;
-import com.bia.dev_bank.service.CardPaymentsService;
-import com.bia.dev_bank.service.LoanPaymentsService;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.util.ArrayList;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.security.test.context.support.WithMockUser;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.MockMvc;
+import com.bia.dev_bank.controller.*;
+import com.bia.dev_bank.dto.payments.*;
+import com.bia.dev_bank.entity.*;
+import com.bia.dev_bank.entity.enums.*;
+import com.bia.dev_bank.repository.*;
+import com.bia.dev_bank.security.*;
+import com.bia.dev_bank.service.*;
+import com.fasterxml.jackson.databind.*;
+import java.math.*;
+import java.time.*;
+import java.util.*;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.*;
+import org.springframework.boot.test.autoconfigure.web.servlet.*;
+import org.springframework.security.test.context.support.*;
+import org.springframework.test.context.*;
+import org.springframework.test.context.bean.override.mockito.*;
+import org.springframework.test.web.servlet.*;
 
 @WebMvcTest(PaymentController.class)
 @ActiveProfiles("test")
@@ -44,37 +42,21 @@ class PaymentControllerTest {
 
   @Test
   @WithMockUser
-  void shouldGetLoanPaymentById() throws Exception {
-    var loanPaymentId = 1L;
-    var response =
-        new LoanPayments(
-            loanPaymentId,
-            LocalDate.now(),
-            PayedStatus.TO_PAY,
-            BigDecimal.valueOf(1000),
-            BigDecimal.ONE,
-            BigDecimal.ONE,
-            BigDecimal.TEN,
-            null,
-            null,
-            new ArrayList<>());
-    when(loanPaymentsService.getLoanPaymentsById(loanPaymentId)).thenReturn(response);
-    mockMvc
-        .perform(get("/bia/payments/loan").param("loanPaymentId", "1").with(csrf()))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.paymentAmount").value(1000))
-        .andExpect(jsonPath("$.interestAmount").value(BigDecimal.ONE));
-  }
-
-  @Test
-  @WithMockUser
   void shouldGetCardPaymentById() throws Exception {
     var cardPaymentId = 1L;
     CardPaymentsResponse response =
         new CardPaymentsResponse(
-            "123456", "geladeira", 1, BigDecimal.valueOf(250), LocalDate.now());
+            1L,
+            "123456",
+            "geladeira",
+            1,
+            2,
+            BigDecimal.valueOf(250),
+            BigDecimal.ZERO,
+            LocalDate.now(),
+            PayedStatus.TO_PAY);
 
-    when(cardPaymentsService.getCardPaymentsById(cardPaymentId)).thenReturn(response);
+    when(cardPaymentsService.getInstallment(cardPaymentId)).thenReturn(response);
 
     mockMvc
         .perform(get("/bia/payments/card/" + cardPaymentId).with(csrf()))
@@ -90,15 +72,58 @@ class PaymentControllerTest {
     var response =
         java.util.List.of(
             new CardPaymentsResponse(
-                "123456", "geladeira", 1, BigDecimal.valueOf(250), LocalDate.now()),
+                1L,
+                "123456",
+                "geladeira",
+                1,
+                2,
+                BigDecimal.valueOf(250),
+                BigDecimal.ZERO,
+                LocalDate.now(),
+                PayedStatus.TO_PAY),
             new CardPaymentsResponse(
-                "123456", "geladeira", 2, BigDecimal.valueOf(250), LocalDate.now()));
+                2L,
+                "123456",
+                "geladeira",
+                2,
+                2,
+                BigDecimal.valueOf(250),
+                BigDecimal.ZERO,
+                LocalDate.now(),
+                PayedStatus.TO_PAY));
 
-    when(cardPaymentsService.getCardPaymentsreportByid(cardId)).thenReturn(response);
+    when(cardPaymentsService.getInstallmentsByCard(cardId)).thenReturn(response);
 
     mockMvc
         .perform(get("/bia/payments/card-payments").param("cardId", "1").with(csrf()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.length()").value(2));
+  }
+
+  @Test
+  @WithMockUser
+  void shouldAddTransactionToLoanPayments() throws Exception {
+    var response =
+        new com.bia.dev_bank.dto.loan.LoanPaymentsResponse(
+            5L,
+            1L,
+            1,
+            LocalDate.now(),
+            PayedStatus.PAYED,
+            BigDecimal.valueOf(90),
+            BigDecimal.valueOf(80),
+            BigDecimal.TEN,
+            BigDecimal.valueOf(90),
+            LocalDate.now());
+    when(loanPaymentsService.payInstallment(eq(5L), any())).thenReturn(response);
+
+    mockMvc
+        .perform(
+            post("/bia/payments/loan/5")
+                .with(csrf())
+                .contentType("application/json")
+                .content("{\"accountNumber\": \"456\", \"amount\": 90.0}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("PAYED"));
   }
 }

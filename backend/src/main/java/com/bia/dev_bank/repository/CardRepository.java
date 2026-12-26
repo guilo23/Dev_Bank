@@ -4,11 +4,25 @@ import com.bia.dev_bank.entity.Card;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.stereotype.Repository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
-@Repository
 public interface CardRepository extends JpaRepository<Card, Long> {
-  Optional<List<Card>> findAllCardsByAccountAccountNumber(String accountNumber);
+  List<Card> findByAccountAccountNumberOrderById(String accountNumber);
 
-  Optional<Card> findCardByCardNumber(String accountNumber);
+  Optional<Card> findByCardNumber(String cardNumber);
+
+  @Query("SELECT c.account.accountNumber FROM Card c WHERE c.id = :id")
+  Optional<String> findAccountNumberById(@Param("id") Long id);
+
+  @Query("SELECT c.account.accountNumber FROM Card c WHERE c.cardNumber = :cardNumber")
+  Optional<String> findAccountNumberByCardNumber(@Param("cardNumber") String cardNumber);
+
+  boolean existsByCardNumber(String cardNumber);
+
+  boolean existsByAccountAccountNumber(String accountNumber);
+
+  boolean existsByIdAndAccountCustomerId(Long id, Long customerId);
+
+  boolean existsByCardNumberAndAccountCustomerId(String cardNumber, Long customerId);
 }

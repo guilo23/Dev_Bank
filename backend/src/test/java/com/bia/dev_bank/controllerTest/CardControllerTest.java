@@ -36,8 +36,6 @@ class CardControllerTest {
 
   @MockitoBean private CardService cardService;
 
-  @MockitoBean private CardPaymentsRepository cardPaymentsRepository;
-
   @MockitoBean private CardPaymentsService cardPaymentsService;
 
   @Autowired private ObjectMapper objectMapper;
@@ -45,11 +43,12 @@ class CardControllerTest {
   @Test
   @WithMockUser
   void shouldCreateCard() throws Exception {
-    CreditRequest request = new CreditRequest(CardType.DEBIT, "1111222233334444", BigDecimal.ZERO);
+    CreditRequest request = new CreditRequest(CardType.DEBIT, null);
     CardResponse response =
-        new CardResponse(1L, CardType.DEBIT, "1111222233334444", BigDecimal.ZERO, "Maria");
+        new CardResponse(
+            1L, CardType.DEBIT, "1111222233334444", BigDecimal.ZERO, BigDecimal.ZERO, "Maria");
 
-    Mockito.when(cardService.cardCreate(any(CreditRequest.class), eq("123456")))
+    Mockito.when(cardService.createCard(any(CreditRequest.class), eq("123456")))
         .thenReturn(response);
 
     mockMvc
@@ -66,9 +65,10 @@ class CardControllerTest {
   @WithMockUser
   void shouldGetCardById() throws Exception {
     CardResponse response =
-        new CardResponse(1L, CardType.DEBIT, "1111222233334444", BigDecimal.ZERO, "Maria");
+        new CardResponse(
+            1L, CardType.DEBIT, "1111222233334444", BigDecimal.ZERO, BigDecimal.ZERO, "Maria");
 
-    Mockito.when(cardService.getCardById(1L)).thenReturn(response);
+    Mockito.when(cardService.getCard(1L)).thenReturn(response);
 
     mockMvc
         .perform(get("/bia/cards/1").with(csrf()))
@@ -80,9 +80,10 @@ class CardControllerTest {
   @WithMockUser
   void shouldGetAllCardsByAccount() throws Exception {
     CardResponse response =
-        new CardResponse(1L, CardType.DEBIT, "1111222233334444", BigDecimal.ZERO, "Maria");
+        new CardResponse(
+            1L, CardType.DEBIT, "1111222233334444", BigDecimal.ZERO, BigDecimal.ZERO, "Maria");
 
-    Mockito.when(cardService.getAllCardByAccountNumber("123456")).thenReturn(List.of(response));
+    Mockito.when(cardService.getCardsByAccount("123456")).thenReturn(List.of(response));
 
     mockMvc
         .perform(get("/bia/cards/list/123456").with(csrf()))
@@ -95,8 +96,14 @@ class CardControllerTest {
   void shouldUpdateCard() throws Exception {
     CreditUpdate update = new CreditUpdate(BigDecimal.valueOf(2000));
     CardResponse response =
-        new CardResponse(1L, CardType.DEBIT, "1111222233334444", BigDecimal.valueOf(2000), "Maria");
-    Mockito.when(cardService.cardUpdate(any(CreditUpdate.class), eq(1L))).thenReturn(response);
+        new CardResponse(
+            1L,
+            CardType.DEBIT,
+            "1111222233334444",
+            BigDecimal.valueOf(2000),
+            BigDecimal.ZERO,
+            "Maria");
+    Mockito.when(cardService.updateLimit(eq(1L), any())).thenReturn(response);
 
     mockMvc
         .perform(
@@ -111,12 +118,9 @@ class CardControllerTest {
   @Test
   @WithMockUser
   void shouldDeleteCard() throws Exception {
-    mockMvc
-        .perform(delete("/bia/cards/1").with(csrf()))
-        .andExpect(status().isOk())
-        .andExpect(content().string("card has been deleted"));
+    mockMvc.perform(delete("/bia/cards/1").with(csrf())).andExpect(status().isNoContent());
 
-    Mockito.verify(cardService).cardDelete(1L);
+    Mockito.verify(cardService).deleteCard(1L);
   }
 
   @Test
@@ -127,9 +131,17 @@ class CardControllerTest {
             "1111222233334444", "TV", BigDecimal.valueOf(2500), 10);
     com.bia.dev_bank.dto.payments.CardPaymentsResponse response =
         new com.bia.dev_bank.dto.payments.CardPaymentsResponse(
-            "1111222233334444", "TV", 10, BigDecimal.valueOf(250), java.time.LocalDate.now());
+            1L,
+            "1111222233334444",
+            "TV",
+            1,
+            10,
+            BigDecimal.valueOf(250),
+            BigDecimal.ZERO,
+            java.time.LocalDate.now(),
+            com.bia.dev_bank.entity.enums.PayedStatus.TO_PAY);
 
-    Mockito.when(cardService.addCreditCardPayment(any())).thenReturn(response);
+    Mockito.when(cardService.buyWithCredit(any())).thenReturn(response);
 
     mockMvc
         .perform(
@@ -147,14 +159,19 @@ class CardControllerTest {
     com.bia.dev_bank.dto.payments.CardPaymentsRequest request =
         new com.bia.dev_bank.dto.payments.CardPaymentsRequest(
             "1111222233334444", "TV", BigDecimal.valueOf(2500), 1);
-    com.bia.dev_bank.entity.CardPayments response = new com.bia.dev_bank.entity.CardPayments();
-    response.setId(1L);
+    com.bia.dev_bank.dto.payments.CardPaymentsResponse response =
+        new com.bia.dev_bank.dto.payments.CardPaymentsResponse(
+            1L,
+            "1111222233334444",
+            "TV",
+            1,
+            1,
+            BigDecimal.valueOf(250),
+            BigDecimal.ZERO,
+            java.time.LocalDate.now(),
+            com.bia.dev_bank.entity.enums.PayedStatus.TO_PAY);
 
-    com.bia.dev_bank.entity.Card card = new com.bia.dev_bank.entity.Card();
-    card.setCardNumber("1111222233334444");
-    response.setCard(card);
-
-    Mockito.when(cardService.addDebitCardPayment(any())).thenReturn(response);
+    Mockito.when(cardService.buyWithDebit(any())).thenReturn(response);
 
     mockMvc
         .perform(
@@ -169,7 +186,11 @@ class CardControllerTest {
   @WithMockUser
   void shouldAddLimit() throws Exception {
     mockMvc
-        .perform(patch("/bia/cards/1/limit").param("plusLimit", "500").with(csrf()))
+        .perform(
+            patch("/bia/cards/1/limit")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"amount\": 500}")
+                .with(csrf()))
         .andExpect(status().isOk());
   }
 }

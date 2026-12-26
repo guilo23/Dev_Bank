@@ -1,49 +1,47 @@
 package com.bia.dev_bank.serviceTest;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-import com.bia.dev_bank.dto.payments.*;
-import com.bia.dev_bank.dto.transaction.*;
+import com.bia.dev_bank.dto.payments.CardPaymentsResponse;
 import com.bia.dev_bank.entity.*;
 import com.bia.dev_bank.entity.enums.*;
+import com.bia.dev_bank.exception.BusinessRuleException;
 import com.bia.dev_bank.repository.*;
-import com.bia.dev_bank.service.*;
-import com.bia.dev_bank.utils.*;
-import jakarta.persistence.*;
-import java.math.*;
-import java.time.*;
-import java.util.*;
-import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.extension.*;
-import org.mockito.*;
-import org.mockito.junit.jupiter.*;
+import com.bia.dev_bank.service.CardPaymentsService;
+import com.bia.dev_bank.service.LedgerService;
+import jakarta.persistence.EntityNotFoundException;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class CardPaymentsServiceTest {
-
   @Mock private CardPaymentsRepository cardPaymentsRepository;
+  @Mock private CardRepository cardRepository;
   @Mock private TransactionRepository transactionRepository;
   @Mock private AccountRepository accountRepository;
-  @Mock private AccountService accountService;
-  @Mock private SecurityUtil securityUtil;
 
-  @InjectMocks private CardPaymentsService cardPaymentsService;
-
+  private CardPaymentsService cardPaymentsService;
   private Account account;
   private Card card;
   private CardPayments payment;
 
   @BeforeEach
   void setup() {
-    account = new Account();
-    // ...
-    account.setCurrentBalance(BigDecimal.valueOf(1000));
-
-    card = new Card();
-    account = new Account();
-    account.setAccountNumber("000123");
-    account.setCustomer(
+    cardPaymentsService =
+        new CardPaymentsService(
+            cardPaymentsRepository,
+            cardRepository,
+            new LedgerService(accountRepository, transactionRepository));
+    var customer =
         new Customer(
             1L,
             "João da Silva",
@@ -52,52 +50,64 @@ class CardPaymentsServiceTest {
             "USER",
             "1985-01-01",
             "111.222.333-44",
-            "11999999999",
-            List.of()));
-    card.setCardBilling(BigDecimal.valueOf(500));
-    card.setAccount(account);
-    payment = new CardPayments();
-    payment.setId(1L);
-    payment.setCard(card);
+            "11999999999");
+    account =
+        new Account(
+            "000123", customer, AccountType.CHECKING, new BigDecimal("1000"), LocalDate.now());
+    card =
+        new Card(
+            1L, "4000", CardType.CREDIT, new BigDecimal("2000"), new BigDecimal("500"), account);
+    payment =
+        CardPayments.builder()
+            .id(1L)
+            .card(card)
+            .productName("Notebook")
+            .installmentNumber(1)
+            .installmentCount(1)
+            .installmentAmount(new BigDecimal("500"))
+            .paidAmount(BigDecimal.ZERO)
+            .paid(PayedStatus.TO_PAY)
+            .build();
+  }
+
+  private void paymentCanBeLocked() {
+    when(cardPaymentsRepository.findAccountNumberById(1L)).thenReturn(Optional.of("000123"));
+    when(accountRepository.findForUpdate("000123")).thenReturn(Optional.of(account));
+    when(cardPaymentsRepository.findById(1L)).thenReturn(Optional.of(payment));
   }
 
   @Test
   void shouldReturnCardPaymentById() {
     when(cardPaymentsRepository.findById(1L)).thenReturn(Optional.of(payment));
 
-    CardPaymentsResponse response = cardPaymentsService.getCardPaymentsById(1L);
+    CardPaymentsResponse response = cardPaymentsService.getInstallment(1L);
 
-    assertEquals(payment.getCard().getCardNumber(), response.cardNumber());
+    assertEquals("4000", response.cardNumber());
   }
 
   @Test
   void shouldThrowWhenCardPaymentNotFound() {
     when(cardPaymentsRepository.findById(999L)).thenReturn(Optional.empty());
 
-    assertThrows(
-        EntityNotFoundException.class, () -> cardPaymentsService.getCardPaymentsById(999L));
+    assertThrows(EntityNotFoundException.class, () -> cardPaymentsService.getInstallment(999L));
   }
 
   @Test
   void shouldUpdatePaidAmountCorrectly() {
-    Transaction tx = new Transaction();
-    tx.setAmount(BigDecimal.valueOf(300));
-    payment.getTransactions().add(tx);
+    paymentCanBeLocked();
 
-    when(cardPaymentsRepository.findById(1L)).thenReturn(Optional.of(payment));
+    cardPaymentsService.payInstallment(1L, new BigDecimal("100"));
+    cardPaymentsService.payInstallment(1L, new BigDecimal("200"));
 
-    cardPaymentsService.updatePaidAmount(1L);
-
-    assertEquals(BigDecimal.valueOf(300), payment.getPaidAmount());
-    verify(cardPaymentsRepository).save(payment);
+    assertEquals(new BigDecimal("300"), payment.getPaidAmount());
+    assertEquals(new BigDecimal("200"), card.getCardBilling());
   }
 
   @Test
   void shouldSetStatusToPayedWhenPaidEqualsExpected() {
-    payment.setPaidAmount(BigDecimal.valueOf(500));
-    payment.setInstallmentAmount(BigDecimal.valueOf(500));
+    paymentCanBeLocked();
 
-    cardPaymentsService.updateCardPaymentStatus(payment);
+    cardPaymentsService.payInstallment(1L, new BigDecimal("500"));
 
     assertEquals(PayedStatus.PAYED, payment.getPaid());
     assertEquals(LocalDate.now(), payment.getPaymentDate());
@@ -105,29 +115,35 @@ class CardPaymentsServiceTest {
 
   @Test
   void shouldSetStatusToPartialWhenPaidLessThanExpected() {
-    payment.setPaidAmount(BigDecimal.valueOf(300));
-    payment.setInstallmentAmount(BigDecimal.valueOf(500));
+    paymentCanBeLocked();
 
-    cardPaymentsService.updateCardPaymentStatus(payment);
+    cardPaymentsService.payInstallment(1L, new BigDecimal("300"));
 
     assertEquals(PayedStatus.PARTIAL, payment.getPaid());
     assertEquals(LocalDate.now(), payment.getPaymentDate());
   }
 
   @Test
+  void shouldRejectPayingMoreThanTheInstallment() {
+    paymentCanBeLocked();
+
+    assertThrows(
+        BusinessRuleException.class,
+        () -> cardPaymentsService.payInstallment(1L, new BigDecimal("500.01")));
+    verify(transactionRepository, never()).save(any());
+  }
+
+  @Test
   void shouldAddTransactionToCardPayments() {
-    when(cardPaymentsRepository.findById(1L)).thenReturn(Optional.of(payment));
-    when(accountRepository.findByAccountNumber(account.getAccountNumber()))
-        .thenReturn(Optional.of(account));
-    when(transactionRepository.save(any(Transaction.class)))
-        .thenAnswer(invocation -> invocation.getArgument(0));
-    when(securityUtil.getCurrentUserId()).thenReturn(1L);
+    paymentCanBeLocked();
 
-    TransactionResponse response =
-        cardPaymentsService.addTransactionToCardPayments(1L, BigDecimal.valueOf(100));
+    cardPaymentsService.payInstallment(1L, new BigDecimal("100"));
 
-    assertEquals(BigDecimal.valueOf(100), response.amount());
-    assertEquals("João da Silva", response.senderName());
-    verify(accountService).debit(account.getAccountNumber(), response.amount());
+    var saved = ArgumentCaptor.forClass(Transaction.class);
+    verify(transactionRepository).save(saved.capture());
+    assertEquals(new BigDecimal("100"), saved.getValue().getAmount());
+    assertEquals(TransactionType.CARD_PAYMENT, saved.getValue().getType());
+    assertEquals("João da Silva", saved.getValue().getOriginAccount().getCustomer().getName());
+    assertEquals(new BigDecimal("900"), account.getCurrentBalance());
   }
 }

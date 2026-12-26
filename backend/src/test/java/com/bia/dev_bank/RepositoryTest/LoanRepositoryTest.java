@@ -10,7 +10,6 @@ import com.bia.dev_bank.repository.CustomerRepository;
 import com.bia.dev_bank.repository.LoanRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -35,8 +34,7 @@ public class LoanRepositoryTest {
             "USER",
             "1990-01-01",
             "11111111111",
-            "11999999999",
-            null);
+            "11999999999");
     customer = customerRepository.save(customer);
 
     Loan loan =
@@ -49,9 +47,7 @@ public class LoanRepositoryTest {
             new BigDecimal(0.0),
             new BigDecimal(0.0),
             new BigDecimal(0.1),
-            customer,
-            List.of());
-    loan.calculatedLoanDetails();
+            customer);
 
     Loan saved = loanRepository.save(loan);
 
@@ -70,8 +66,7 @@ public class LoanRepositoryTest {
             "USER",
             "1990-01-01",
             "11111111111",
-            "11999999999",
-            null);
+            "11999999999");
     customer = customerRepository.save(customer);
 
     Loan loan =
@@ -84,9 +79,7 @@ public class LoanRepositoryTest {
             new BigDecimal(0.0),
             new BigDecimal(0.0),
             new BigDecimal(0.1),
-            customer,
-            List.of());
-    loan.calculatedLoanDetails();
+            customer);
 
     Loan saved = loanRepository.save(loan);
     loanRepository.delete(loan);

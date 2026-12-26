@@ -6,10 +6,12 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 public record CustomerUpdate(
-    @NotBlank(message = "Email is required") @Email(message = "Email must be valid") String email,
-    @NotBlank(message = "Password is required")
-        @Size(min = 6, message = "Password must be at least 6 characters")
+    @NotBlank(message = "Email is required") @Email(message = "E-mail inválido") String email,
+    @NotBlank(message = "Informe a senha")
+        @Size(min = 6, message = "A senha precisa de pelo menos 6 caracteres")
         String password,
-    @NotBlank(message = "Phone number is required")
-        @Pattern(regexp = "\\d{10,11}", message = "Phone number must have 10 or 11 digits")
+    @NotBlank(message = "Informe o celular")
+        @Pattern(
+            regexp = "\\d{10,11}",
+            message = "O celular deve ter DDD e número, com 10 ou 11 dígitos")
         String phoneNumber) {}

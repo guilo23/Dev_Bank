@@ -1,16 +1,11 @@
 package com.bia.dev_bank.dto.transaction;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
-import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 
 public record TransactionRequest(
-    @NotNull
-        @DecimalMin(value = "0.01", message = "amount must be greater than zero")
-        @JsonProperty("amount")
+    @NotNull(message = "Informe o valor")
+        @DecimalMin(value = "0.01", message = "O valor deve ser maior que zero")
+        @Digits(integer = 10, fraction = 2, message = "Use até duas casas decimais")
         BigDecimal amount,
-    @NotBlank(message = "destinyAccountNumber must not be blank")
-        @JsonProperty("destinyAccountNumber")
-        String destinyAccountNumber) {}
+    @NotBlank(message = "Informe a conta de destino") String destinyAccountNumber) {}

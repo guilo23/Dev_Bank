@@ -9,9 +9,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.bia.dev_bank.controller.AccountController;
+import com.bia.dev_bank.dto.AmountRequest;
 import com.bia.dev_bank.dto.account.AccountRequest;
 import com.bia.dev_bank.dto.account.AccountResponse;
-import com.bia.dev_bank.dto.account.AccountUpdate;
 import com.bia.dev_bank.entity.enums.AccountType;
 import com.bia.dev_bank.security.CustomDetailService;
 import com.bia.dev_bank.security.JwtUtil;
@@ -58,7 +58,7 @@ public class AccountControllerTest {
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
-        .andExpect(status().isOk())
+        .andExpect(status().isCreated())
         .andExpect(jsonPath("$.accountNumber").value("12345678-9"))
         .andExpect(jsonPath("$.customerName").value("Maria"));
   }
@@ -67,12 +67,11 @@ public class AccountControllerTest {
   @WithMockUser
   void shouldMakeDepositSuccessfully() throws Exception {
     String accountNumber = "12345678-9";
-    var update = new AccountUpdate(AccountType.CHECKING, BigDecimal.valueOf(50.0));
+    var update = new AmountRequest(BigDecimal.valueOf(50.0));
     var response =
         new AccountResponse("12345678-9", "Maria", AccountType.CHECKING, BigDecimal.valueOf(550.0));
 
-    when(accountService.accountDeposit(any(AccountUpdate.class), eq(accountNumber)))
-        .thenReturn(response);
+    when(accountService.deposit(eq(accountNumber), any())).thenReturn(response);
 
     mockMvc
         .perform(
@@ -80,20 +79,19 @@ public class AccountControllerTest {
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(update)))
-        .andExpect(status().isAccepted())
-        .andExpect(content().string("the value 50.0 has been deposited in your account"));
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.currentBalance").value(550.0));
   }
 
   @Test
   @WithMockUser
   void shouldMakeCashOutSuccessfully() throws Exception {
     String accountNumber = "12345678-9";
-    var update = new AccountUpdate(AccountType.CHECKING, BigDecimal.valueOf(50.0));
+    var update = new AmountRequest(BigDecimal.valueOf(50.0));
     var response =
         new AccountResponse("12345678-9", "Maria", AccountType.CHECKING, BigDecimal.valueOf(550.0));
 
-    when(accountService.accountCashOut(any(AccountUpdate.class), eq(accountNumber)))
-        .thenReturn(response);
+    when(accountService.withdraw(eq(accountNumber), any())).thenReturn(response);
 
     mockMvc
         .perform(
@@ -101,8 +99,8 @@ public class AccountControllerTest {
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(update)))
-        .andExpect(status().isAccepted())
-        .andExpect(content().string("the value 50.0 has been debit of your account"));
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.currentBalance").value(550.0));
   }
 
   @Test
@@ -111,7 +109,7 @@ public class AccountControllerTest {
     var response =
         new AccountResponse("12345678-9", "Maria", AccountType.CHECKING, BigDecimal.valueOf(500));
 
-    when(accountService.getAccountById("12345678-9")).thenReturn(response);
+    when(accountService.getAccount("12345678-9")).thenReturn(response);
 
     mockMvc
         .perform(get("/bia/account/12345678-9").with(csrf()))
@@ -123,7 +121,7 @@ public class AccountControllerTest {
   @Test
   @WithMockUser
   void shouldListAllAccountsByCustomerId() throws Exception {
-    when(accountService.getAllAccountByCostumerId(1L))
+    when(accountService.getAccountsByCustomer(1L))
         .thenReturn(
             java.util.List.of(
                 new AccountResponse("123", "Maria", AccountType.SAVINGS, BigDecimal.valueOf(500.0)),
@@ -137,28 +135,11 @@ public class AccountControllerTest {
 
   @Test
   @WithMockUser
-  void ShouldUpdateAccount() throws Exception {
-    var update = new AccountUpdate(AccountType.CHECKING, BigDecimal.valueOf(1500));
-
-    doNothing().when(accountService).accountUpdate(eq("12345678-9"), any(AccountUpdate.class));
-    mockMvc
-        .perform(
-            put("/bia/account/12345678-9")
-                .with(csrf())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(update)))
-        .andExpect(status().isOk())
-        .andExpect(content().string("your account has been updated"));
-  }
-
-  @Test
-  @WithMockUser
   void ShouldDeleteAccount() throws Exception {
-    doNothing().when(accountService).accountDelete("12345678-9");
+    doNothing().when(accountService).deleteAccount("12345678-9");
 
     mockMvc
         .perform(delete("/bia/account/12345678-9").with(csrf()))
-        .andExpect(status().isOk())
-        .andExpect(content().string(":( your account has been deleted"));
+        .andExpect(status().isNoContent());
   }
 }

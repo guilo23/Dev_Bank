@@ -203,3 +203,8 @@ README.html
 **node_modules
 .next
 
+
+# Local
+.env
+.zed/
+backend/data/

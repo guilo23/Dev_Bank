@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.bia.dev_bank.entity.Customer;
 import com.bia.dev_bank.repository.CustomerRepository;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -27,8 +26,7 @@ class CustomerRepositoryTest {
             "1990-05-20",
             "987.654.321-00",
             "11911112222",
-            "USER",
-            List.of());
+            "USER");
 
     Customer saved = customerRepository.save(customer);
     assertNotNull(saved.getId());
@@ -49,8 +47,7 @@ class CustomerRepositoryTest {
             "USER",
             "1990-05-20",
             "321.654.987-00",
-            "11933334444",
-            List.of());
+            "11933334444");
     Customer saved = customerRepository.save(customer);
     Long id = saved.getId();
 
