@@ -116,17 +116,6 @@ public class AccountService {
     return accounts.stream().map(AccountResponse::new).collect(Collectors.toList());
   }
 
-  public void accountUpdate(String accountNumber, AccountUpdate update) {
-    var account =
-        accountRepository
-            .findByAccountNumber(accountNumber)
-            .orElseThrow(() -> new EntityNotFoundException("account not found"));
-
-    account.setCurrentBalance(update.currentBalance());
-    account.setAccountType(update.AccountType());
-    accountRepository.save(account);
-  }
-
   public void accountDelete(String accountNumber) {
     var account =
         accountRepository

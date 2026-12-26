@@ -107,9 +107,9 @@ class LoanServiceTest {
             new Customer(),
             List.of());
 
-    when(loanRepository.findAll()).thenReturn(List.of(loan1, loan2));
+    when(loanRepository.findByCustomerId(1L)).thenReturn(List.of(loan1, loan2));
 
-    List<LoanResponse> loans = loanService.findAllLoans();
+    List<LoanResponse> loans = loanService.findLoansByCustomer(1L);
 
     assertEquals(2, loans.size());
     assertEquals(loan1.getLoanAmount(), loans.get(0).loanAmount());

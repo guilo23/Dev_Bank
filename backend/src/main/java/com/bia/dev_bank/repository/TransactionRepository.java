@@ -29,4 +29,14 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
 """)
   Page<Transaction> findByAccountNumber(
       @Param("accountNumber") String accountNumber, Pageable pageable);
+
+  @Query(
+      """
+          SELECT COUNT(t) > 0 FROM Transaction t
+          LEFT JOIN t.originAccount origin
+          LEFT JOIN t.destinyAccount destiny
+          WHERE t.id = :id
+            AND (origin.customer.id = :customerId OR destiny.customer.id = :customerId)
+          """)
+  boolean isParticipant(@Param("id") Long id, @Param("customerId") Long customerId);
 }

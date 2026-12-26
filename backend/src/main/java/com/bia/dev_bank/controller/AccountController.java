@@ -38,6 +38,7 @@ public class AccountController {
         responseCode = "403",
         description = "Forbidden - The user does not have permission to access this resource")
   })
+  @PreAuthorize("@access.account(#accountNumber)")
   @PostMapping("/balanceIn/{accountNumber}")
   public ResponseEntity accountDeposit(
       @RequestBody @Valid AccountUpdate update, @PathVariable String accountNumber) {
@@ -59,6 +60,7 @@ public class AccountController {
         responseCode = "403",
         description = "Forbidden - The user does not have permission to access this resource")
   })
+  @PreAuthorize("@access.account(#accountNumber)")
   @PostMapping("/balanceOut/{accountNumber}")
   public ResponseEntity accountCashOut(
       @RequestBody @Valid AccountUpdate update, @PathVariable String accountNumber) {
@@ -83,7 +85,7 @@ public class AccountController {
         responseCode = "403",
         description = "Forbidden - The user does not have permission to access this resource")
   })
-  @PreAuthorize("#customerId == principal.id")
+  @PreAuthorize("@access.customer(#customerId)")
   @PostMapping("/{customerId}")
   public ResponseEntity createAccount(
       @RequestBody @Valid AccountRequest request, @PathVariable Long customerId) {
@@ -104,6 +106,7 @@ public class AccountController {
         responseCode = "403",
         description = "Forbidden - The user does not have permission to access this resource")
   })
+  @PreAuthorize("@access.account(#accountNumber)")
   @GetMapping("/{accountNumber}")
   public ResponseEntity getAccountByNumber(@PathVariable String accountNumber) {
     var account = accountService.getAccountById(accountNumber);
@@ -122,29 +125,11 @@ public class AccountController {
         responseCode = "403",
         description = "Forbidden - The user does not have permission to access this resource")
   })
-  @PreAuthorize("#customerId == principal.id")
+  @PreAuthorize("@access.customer(#customerId)")
   @GetMapping("/list/{customerId}")
   public ResponseEntity getAllAccountByCostumerId(@PathVariable Long customerId) {
     var accounts = accountService.getAllAccountByCostumerId(customerId);
     return ResponseEntity.ok().body(accounts);
-  }
-
-  @Operation(summary = "accountUpdate", description = "Updates the details of an existing account")
-  @ApiResponses({
-    @ApiResponse(responseCode = "200", description = "Account updated successfully"),
-    @ApiResponse(
-        responseCode = "401",
-        description = "Unauthorized - Invalid or missing authentication token"),
-    @ApiResponse(
-        responseCode = "403",
-        description = "Forbidden - The user does not have permission to access this resource"),
-    @ApiResponse(responseCode = "404", description = "Account not found", content = @Content)
-  })
-  @PutMapping("/{accountNumber}")
-  public ResponseEntity accountUpdate(
-      @PathVariable String accountNumber, @RequestBody @Valid AccountUpdate update) {
-    accountService.accountUpdate(accountNumber, update);
-    return ResponseEntity.ok().body("your account has been updated");
   }
 
   @Operation(summary = "accountDelete", description = "Deletes an account by its number")
@@ -158,6 +143,7 @@ public class AccountController {
         description = "Forbidden - The user does not have permission to access this resource"),
     @ApiResponse(responseCode = "404", description = "Account not found", content = @Content)
   })
+  @PreAuthorize("@access.account(#accountNumber)")
   @DeleteMapping("/{accountNumber}")
   public ResponseEntity accountDelete(@PathVariable String accountNumber) {
     accountService.accountDelete(accountNumber);

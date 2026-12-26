@@ -80,8 +80,8 @@ public class LoanService {
     loanPaymentsRepository.saveAll(payments);
   }
 
-  public List<LoanResponse> findAllLoans() {
-    var loans = loanRepository.findAll();
+  public List<LoanResponse> findLoansByCustomer(Long customerId) {
+    var loans = loanRepository.findByCustomerId(customerId);
 
     return loans.stream().map(LoanResponse::new).collect(Collectors.toList());
   }

@@ -32,4 +32,6 @@ public interface CardPaymentsRepository extends JpaRepository<CardPayments, Long
               """)
   Optional<CardPayments> findByProductNameAndInstallmentNumber(
       @Param("productName") String productName, @Param("installment") int installment);
+
+  boolean existsByIdAndCardAccountCustomerId(Long id, Long customerId);
 }

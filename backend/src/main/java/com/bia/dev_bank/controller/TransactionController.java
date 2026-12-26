@@ -3,10 +3,8 @@ package com.bia.dev_bank.controller;
 import com.bia.dev_bank.config.SecurityConfig;
 import com.bia.dev_bank.dto.transaction.TransactionRequest;
 import com.bia.dev_bank.dto.transaction.TransactionResponse;
-import com.bia.dev_bank.entity.Transaction;
 import com.bia.dev_bank.service.LoanPaymentsService;
 import com.bia.dev_bank.service.TransactionService;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -20,6 +18,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -30,7 +29,6 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "Transaction", description = "Endpoints for managing transactions and loan payments")
 @SecurityRequirement(name = SecurityConfig.SECURITY)
 public class TransactionController {
-  private final ObjectMapper objectMapper;
   private final TransactionService transactionService;
   private final LoanPaymentsService loanPaymentsService;
 
@@ -50,11 +48,11 @@ public class TransactionController {
         responseCode = "403",
         description = "Forbidden - The user does not have permission to access this resource")
   })
+  @PreAuthorize("@access.account(#originAccountNumber)")
   @PostMapping("/{originAccountNumber}")
   public ResponseEntity createTransaction(
       @RequestBody @Valid TransactionRequest request, @PathVariable String originAccountNumber) {
     var transaction = transactionService.createTransaction(request, originAccountNumber);
-    System.out.println(request);
     return ResponseEntity.ok()
         .body(
             ":) congratulations transaction to "
@@ -74,6 +72,7 @@ public class TransactionController {
         responseCode = "403",
         description = "Forbidden - The user does not have permission to access this resource")
   })
+  @PreAuthorize("@access.transaction(#id)")
   @GetMapping("/{id}")
   public ResponseEntity getTransactionById(@PathVariable Long id) {
     var transaction = transactionService.getTransactionById(id);
@@ -92,27 +91,10 @@ public class TransactionController {
         responseCode = "403",
         description = "Forbidden - The user does not have permission to access this resource")
   })
+  @PreAuthorize("@access.account(#accountNumber)")
   @GetMapping("/account/{accountNumber}")
   public ResponseEntity getTransactionsByAccountNumber(@PathVariable String accountNumber) {
     var transactions = transactionService.getTransactionByAccountNumber(accountNumber);
-    return ResponseEntity.ok().body(transactions);
-  }
-
-  @Operation(
-      summary = "getAllTransactions",
-      description = "Retrieves all transactions in the system")
-  @ApiResponses({
-    @ApiResponse(responseCode = "200", description = "List of transactions retrieved successfully"),
-    @ApiResponse(
-        responseCode = "401",
-        description = "Unauthorized - Invalid or missing authentication token"),
-    @ApiResponse(
-        responseCode = "403",
-        description = "Forbidden - The user does not have permission to access this resource")
-  })
-  @GetMapping("/list")
-  public ResponseEntity getAllTransactions() {
-    var transactions = transactionService.getAllTransactions();
     return ResponseEntity.ok().body(transactions);
   }
 
@@ -129,6 +111,8 @@ public class TransactionController {
         responseCode = "403",
         description = "Forbidden - The user does not have permission to access this resource")
   })
+  @PreAuthorize(
+      "@access.loanPayment(#loanPaymentsId) and @access.account(#request.destinyAccountNumber)")
   @PostMapping("/loanPayments/{loanPaymentsId}")
   public ResponseEntity transactionAddLoanPayments(
       @PathVariable Long loanPaymentsId, @RequestBody @Valid TransactionRequest request) {
@@ -136,34 +120,21 @@ public class TransactionController {
     return ResponseEntity.ok().body("payed");
   }
 
+  @PreAuthorize("@access.account(#accountNumber)")
   @GetMapping("/page")
-  public Page<Transaction> getTransactionsByAccount(
+  public Page<TransactionResponse> getTransactionsByAccount(
       @RequestParam String accountNumber,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "10") int size) {
     Pageable pageable = PageRequest.of(page, size);
-    return transactionService.getTransactionsForAccount(accountNumber, pageable);
+    return transactionService
+        .getTransactionsForAccount(accountNumber, pageable)
+        .map(TransactionResponse::new);
   }
 
+  @PreAuthorize("@access.account(#accountNumber)")
   @GetMapping("/by-account")
   public List<TransactionResponse> getTransactionsByAccount(@RequestParam String accountNumber) {
     return transactionService.getAllTransactionsForAccount(accountNumber);
-  }
-
-  @Operation(summary = "transactionsDelete", description = "Deletes a transaction by its ID")
-  @ApiResponses({
-    @ApiResponse(responseCode = "200", description = "Transaction deleted successfully"),
-    @ApiResponse(responseCode = "404", description = "Transaction not found", content = @Content),
-    @ApiResponse(
-        responseCode = "401",
-        description = "Unauthorized - Invalid or missing authentication token"),
-    @ApiResponse(
-        responseCode = "403",
-        description = "Forbidden - The user does not have permission to access this resource")
-  })
-  @DeleteMapping("/{id}")
-  public ResponseEntity transactionsDelete(@PathVariable Long id) {
-    transactionService.transactionDelete(id);
-    return ResponseEntity.ok().body("transaction has been deleted");
   }
 }

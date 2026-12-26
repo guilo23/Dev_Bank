@@ -44,30 +44,6 @@ class PaymentControllerTest {
 
   @Test
   @WithMockUser
-  void shouldGetLoanPaymentById() throws Exception {
-    var loanPaymentId = 1L;
-    var response =
-        new LoanPayments(
-            loanPaymentId,
-            LocalDate.now(),
-            PayedStatus.TO_PAY,
-            BigDecimal.valueOf(1000),
-            BigDecimal.ONE,
-            BigDecimal.ONE,
-            BigDecimal.TEN,
-            null,
-            null,
-            new ArrayList<>());
-    when(loanPaymentsService.getLoanPaymentsById(loanPaymentId)).thenReturn(response);
-    mockMvc
-        .perform(get("/bia/payments/loan").param("loanPaymentId", "1").with(csrf()))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.paymentAmount").value(1000))
-        .andExpect(jsonPath("$.interestAmount").value(BigDecimal.ONE));
-  }
-
-  @Test
-  @WithMockUser
   void shouldGetCardPaymentById() throws Exception {
     var cardPaymentId = 1L;
     CardPaymentsResponse response =

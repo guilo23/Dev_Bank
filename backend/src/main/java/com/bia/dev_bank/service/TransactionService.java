@@ -165,22 +165,4 @@ public class TransactionService {
 
     return transactions.stream().map(TransactionResponse::new).collect(Collectors.toList());
   }
-
-  public List<TransactionResponse> getAllTransactions() {
-    var transactions = transactionRepository.findAll();
-    return transactions.stream().map(TransactionResponse::new).collect(Collectors.toList());
-  }
-
-  public void transactionDelete(Long id) {
-    var verify = transactionRepository.findById(id);
-    var custumerId = securityUtil.getCurrentUserId();
-    Account account =
-        accountRepository
-            .findByAccountNumber(verify.get().getOriginAccount().getAccountNumber())
-            .orElseThrow(() -> new EntityNotFoundException("account not found"));
-    if (!account.getCustomer().getId().equals(custumerId)) {
-      throw new AccessDeniedException("permission denied");
-    }
-    transactionRepository.deleteById(id);
-  }
 }

@@ -193,18 +193,6 @@ public class AccountServiceTest {
   }
 
   @Test
-  void ShouldUpdateAccountSucefully() {
-    var update = new AccountUpdate(AccountType.SAVINGS, BigDecimal.valueOf(800.0));
-    when(accountRepository.findByAccountNumber("12345678-9")).thenReturn(Optional.of(account));
-
-    accountService.accountUpdate("12345678-9", update);
-
-    assertEquals(AccountType.SAVINGS, account.getAccountType());
-    assertEquals(BigDecimal.valueOf(800.0), account.getCurrentBalance());
-    verify(accountRepository).save(account);
-  }
-
-  @Test
   void ShouldDeleteAccountSucelly() {
     when(accountRepository.findByAccountNumber("12345678-9")).thenReturn(Optional.of(account));
     accountService.accountDelete("12345678-9");

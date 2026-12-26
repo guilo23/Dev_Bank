@@ -15,6 +15,7 @@ import jakarta.validation.*;
 import java.math.*;
 import lombok.*;
 import org.springframework.http.*;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -42,6 +43,7 @@ public class CardController {
         responseCode = "403",
         description = "Forbidden - The user does not have permission to access this resource")
   })
+  @PreAuthorize("@access.account(#accountNumber)")
   @PostMapping("/add/{accountNumber}")
   public ResponseEntity createCard(
       @RequestBody @Valid CreditRequest request, @PathVariable String accountNumber) {
@@ -63,12 +65,14 @@ public class CardController {
         responseCode = "403",
         description = "Forbidden - The user does not have permission to access this resource")
   })
+  @PreAuthorize("@access.cardNumber(#request.cardNumber)")
   @PostMapping("/credit")
   public ResponseEntity addCreditBuying(@RequestBody @Valid CardPaymentsRequest request) {
     var card = cardService.addCreditCardPayment(request);
     return ResponseEntity.status(HttpStatus.OK).body(card);
   }
 
+  @PreAuthorize("@access.card(#cardId)")
   @PatchMapping("{cardId}/limit")
   public ResponseEntity addLimit(@RequestParam BigDecimal plusLimit, @PathVariable Long cardId) {
     cardService.increaseLimit(plusLimit, cardId);
@@ -90,6 +94,7 @@ public class CardController {
         responseCode = "403",
         description = "Forbidden - The user does not have permission to access this resource")
   })
+  @PreAuthorize("@access.cardNumber(#request.cardNumber)")
   @PostMapping("/debit")
   public ResponseEntity addDebitBuying(@RequestBody @Valid CardPaymentsRequest request) {
     var cardPayment = cardService.addDebitCardPayment(request);
@@ -97,6 +102,7 @@ public class CardController {
     return ResponseEntity.status(HttpStatus.OK).body(new CardPaymentsResponse(cardPayment));
   }
 
+  @PreAuthorize("@access.card(#cardId)")
   @PostMapping("/credit/{cardId}")
   public ResponseEntity payActualBilling(
       @PathVariable Long cardId, @RequestBody MonthRequest month) {
@@ -117,6 +123,7 @@ public class CardController {
         description = "Unauthorized - Invalid or missing authentication token"),
     @ApiResponse(responseCode = "404", description = "Card not found", content = @Content),
   })
+  @PreAuthorize("@access.card(#cardId)")
   @GetMapping("/{cardId}")
   public ResponseEntity getCardById(@PathVariable Long cardId) {
     var card = cardService.getCardById(cardId);
@@ -132,6 +139,7 @@ public class CardController {
         responseCode = "401",
         description = "Unauthorized - Invalid or missing authentication token"),
   })
+  @PreAuthorize("@access.account(#accountNumber)")
   @GetMapping("/list/{accountNumber}")
   public ResponseEntity getAllCardByAccount(@PathVariable String accountNumber) {
     var cards = cardService.getAllCardByAccountNumber(accountNumber);
@@ -146,6 +154,7 @@ public class CardController {
         description = "Unauthorized - Invalid or missing authentication token"),
     @ApiResponse(responseCode = "404", description = "Card not found", content = @Content),
   })
+  @PreAuthorize("@access.card(#id)")
   @PutMapping("/{id}")
   public ResponseEntity cardUpdate(@PathVariable Long id, @RequestBody @Valid CreditUpdate update) {
     var card = cardService.cardUpdate(update, id);
@@ -160,6 +169,7 @@ public class CardController {
         description = "Unauthorized - Invalid or missing authentication token"),
     @ApiResponse(responseCode = "404", description = "Card not found", content = @Content),
   })
+  @PreAuthorize("@access.card(#id)")
   @DeleteMapping("/{id}")
   public ResponseEntity cardDelete(@PathVariable Long id) {
     cardService.cardDelete(id);

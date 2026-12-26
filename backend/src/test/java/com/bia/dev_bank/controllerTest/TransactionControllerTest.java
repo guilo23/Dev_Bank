@@ -105,31 +105,6 @@ class TransactionControllerTest {
 
   @Test
   @WithMockUser
-  void shouldGetAllTransactions() throws Exception {
-    List<TransactionResponse> responses =
-        List.of(
-            new TransactionResponse(BigDecimal.valueOf(75.0), "Carlos", "João", LocalDate.now()));
-
-    when(transactionService.getAllTransactions()).thenReturn(responses);
-
-    mockMvc
-        .perform(get("/bia/transactions/list").with(csrf()))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].receiverName").value("Carlos"));
-  }
-
-  @Test
-  @WithMockUser
-  void shouldDeleteTransaction() throws Exception {
-    mockMvc
-        .perform(delete("/bia/transactions/1").with(csrf()))
-        .andExpect(status().isOk())
-        .andExpect(
-            content().string(org.hamcrest.Matchers.containsString("transaction has been deleted")));
-  }
-
-  @Test
-  @WithMockUser
   void shouldAddTransactionToLoanPayments() throws Exception {
     Long loanPaymentsId = 5L;
     TransactionRequest request = new TransactionRequest(BigDecimal.valueOf(90.0), "456");

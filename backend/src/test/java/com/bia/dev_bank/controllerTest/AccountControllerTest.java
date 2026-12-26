@@ -137,22 +137,6 @@ public class AccountControllerTest {
 
   @Test
   @WithMockUser
-  void ShouldUpdateAccount() throws Exception {
-    var update = new AccountUpdate(AccountType.CHECKING, BigDecimal.valueOf(1500));
-
-    doNothing().when(accountService).accountUpdate(eq("12345678-9"), any(AccountUpdate.class));
-    mockMvc
-        .perform(
-            put("/bia/account/12345678-9")
-                .with(csrf())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(update)))
-        .andExpect(status().isOk())
-        .andExpect(content().string("your account has been updated"));
-  }
-
-  @Test
-  @WithMockUser
   void ShouldDeleteAccount() throws Exception {
     doNothing().when(accountService).accountDelete("12345678-9");
 

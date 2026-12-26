@@ -4,11 +4,14 @@ import com.bia.dev_bank.security.CustomDetailService;
 import com.bia.dev_bank.security.JwtAuthFilter;
 import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
+import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -16,6 +19,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 @Configuration
@@ -27,33 +31,42 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
     bearerFormat = "JWT",
     scheme = "bearer")
 public class SecurityConfig {
+  public static final String SECURITY = "bearerAuth";
+
   private final JwtAuthFilter jwtAuthFilter;
   private final CustomDetailService userDetailsService;
 
-  public static final String SECURITY = "bearerAuth";
+  /** The H2 console only exists in the dev profile, and so does its exception to the rules. */
+  @Bean
+  @Order(1)
+  @Profile("dev")
+  public SecurityFilterChain h2ConsoleFilterChain(HttpSecurity http) throws Exception {
+    return http.securityMatcher("/h2-console/**")
+        .csrf(csrf -> csrf.disable())
+        .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
+        .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+        .build();
+  }
 
   @Bean
+  @Order(2)
   public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-    return http.cors(Customizer.withDefaults())
-        // The API is stateless and authenticates with a Bearer header, never a cookie.
-        .csrf(csrf -> csrf.disable())
-
-        // The H2 console renders inside frames.
-        .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
+    // CSRF is off because the token travels in a header, never in a cookie the browser would send.
+    return http.csrf(csrf -> csrf.disable())
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(
             auth ->
-                auth.requestMatchers(
-                        "/auth/**",
-                        "/v3/api-docs/**",
-                        "/swagger-ui/**",
-                        "/swagger-ui.html",
-                        "/h2-console/**",
-                        "/bia/customer/**")
+                auth.dispatcherTypeMatchers(DispatcherType.ERROR)
+                    .permitAll()
+                    .requestMatchers(
+                        "/auth/**", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
                     .permitAll()
                     .anyRequest()
                     .authenticated())
+        .exceptionHandling(
+            errors ->
+                errors.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
         .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
         .userDetailsService(userDetailsService)
         .build();

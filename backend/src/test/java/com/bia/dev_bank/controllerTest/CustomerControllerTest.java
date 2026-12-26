@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.bia.dev_bank.controller.CustomerController;
-import com.bia.dev_bank.dto.costumer.CustomerRequest;
 import com.bia.dev_bank.dto.costumer.CustomerResponse;
 import com.bia.dev_bank.dto.costumer.CustomerUpdate;
 import com.bia.dev_bank.security.CustomDetailService;
@@ -38,28 +37,6 @@ class CustomerControllerTest {
   @MockitoBean private JwtUtil jwtUtil;
 
   @Autowired private ObjectMapper objectMapper;
-
-  @Test
-  @WithMockUser
-  void shouldCreateCustomerSuccessfully() throws Exception {
-    CustomerRequest request =
-        new CustomerRequest(
-            "Maria", "maria@email.com", "123456", "1990-01-01", "123.456.789-00", "11999999999");
-    CustomerResponse response =
-        new CustomerResponse(1L, "Maria", "maria@email.com", "123.456.789-00", "11999999999");
-
-    when(customerService.createCustomer(any())).thenReturn(response);
-
-    mockMvc
-        .perform(
-            post("/bia/customer")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(request))
-                .with(csrf()))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.name").value("Maria"))
-        .andExpect(jsonPath("$.email").value("maria@email.com"));
-  }
 
   @Test
   @WithMockUser

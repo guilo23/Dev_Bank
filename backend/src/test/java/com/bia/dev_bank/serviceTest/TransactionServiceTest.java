@@ -214,45 +214,6 @@ public class TransactionServiceTest {
   }
 
   @Test
-  void shouldReturnAllTransactions() {
-    when(transactionRepository.findAll())
-        .thenReturn(
-            List.of(
-                new Transaction(
-                    1L,
-                    BigDecimal.valueOf(10.00),
-                    destinyAccount,
-                    originAccount,
-                    null,
-                    null,
-                    LocalDate.now())));
-
-    List<TransactionResponse> responses = transactionService.getAllTransactions();
-
-    assertEquals(1, responses.size());
-    assertEquals("Maria", responses.get(0).receiverName());
-  }
-
-  @Test
-  void shouldDeleteTransactionById() {
-    when(transactionRepository.findById(1L))
-        .thenReturn(
-            Optional.of(
-                new Transaction(
-                    1L,
-                    BigDecimal.valueOf(50.00),
-                    destinyAccount,
-                    originAccount,
-                    null,
-                    null,
-                    LocalDate.now())));
-    when(accountRepository.findByAccountNumber("123")).thenReturn(Optional.of(originAccount));
-
-    transactionService.transactionDelete(1L);
-    verify(transactionRepository).deleteById(1L);
-  }
-
-  @Test
   void shouldGetAllTransactionsForAccount() {
     String accountNumber = "123";
     Transaction transaction1 =

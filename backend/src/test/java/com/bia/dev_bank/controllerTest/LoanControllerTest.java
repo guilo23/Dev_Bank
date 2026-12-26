@@ -1,6 +1,6 @@
 package com.bia.dev_bank.controllerTest;
 
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -18,7 +18,6 @@ import com.bia.dev_bank.security.JwtUtil;
 import com.bia.dev_bank.service.LoanService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
-import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -71,24 +70,6 @@ class LoanControllerTest {
                 .content(objectMapper.writeValueAsString(request)))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.loanAmount").value(10000.0));
-  }
-
-  @Test
-  @WithMockUser
-  void shouldReturnAllLoans() throws Exception {
-    LoanResponse response1 =
-        new LoanResponse(
-            originCustomer.getName(), new BigDecimal(10000.0), new BigDecimal(917.0), 12);
-    LoanResponse response2 =
-        new LoanResponse(
-            originCustomer.getName(), new BigDecimal(20000.0), new BigDecimal(1833.0), 12);
-
-    when(loanService.findAllLoans()).thenReturn(List.of(response1, response2));
-
-    mockMvc
-        .perform(get("/bia/loans").with(csrf()))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.size()").value(2));
   }
 
   @Test

@@ -5,4 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public interface LoanPaymentsRepository extends JpaRepository<LoanPayments, Long> {}
+public interface LoanPaymentsRepository extends JpaRepository<LoanPayments, Long> {
+
+  boolean existsByLoanPaymentIdAndLoanCustomerId(Long loanPaymentId, Long customerId);
+}
