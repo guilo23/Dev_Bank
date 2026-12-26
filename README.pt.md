@@ -65,7 +65,7 @@ node --test "src/test/js/*.test.js"  # funções da interface, com Node 22 ou ma
 flowchart LR
     B[Navegador<br/>Vue 3] -->|JSON e token JWT| C[Controllers]
     subgraph Spring Boot
-        C -->|@PreAuthorize| P[AccessPolicy]
+        C -->|"@PreAuthorize"| P[AccessPolicy]
         C --> S[Services]
         S -->|toda mudança de saldo| L[LedgerService]
     end

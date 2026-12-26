@@ -65,7 +65,7 @@ node --test "src/test/js/*.test.js"  # interface functions, needs Node 22 or new
 flowchart LR
     B[Browser<br/>Vue 3] -->|JSON and JWT| C[Controllers]
     subgraph Spring Boot
-        C -->|@PreAuthorize| P[AccessPolicy]
+        C -->|"@PreAuthorize"| P[AccessPolicy]
         C --> S[Services]
         S -->|every balance change| L[LedgerService]
     end
