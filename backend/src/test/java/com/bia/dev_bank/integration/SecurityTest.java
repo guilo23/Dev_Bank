@@ -114,6 +114,13 @@ class SecurityTest extends ApiTest {
   }
 
   @Test
+  void webAppIsPublic() {
+    for (String path : List.of("/index.html", "/js/main.js", "/css/app.css")) {
+      assertThat(send(HttpMethod.GET, path, null, null).status()).as(path).isEqualTo(200);
+    }
+  }
+
+  @Test
   void everyProtectedEndpointDeclaresAnAccessRule() {
     var unprotected =
         requestMappingHandlerMapping.getHandlerMethods().entrySet().stream()

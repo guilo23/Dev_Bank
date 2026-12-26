@@ -33,6 +33,15 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
   public static final String SECURITY = "bearerAuth";
 
+  private static final String[] WEB_APP = {
+    "/", "/index.html", "/favicon.svg", "/css/**", "/js/**", "/vendor/**"
+  };
+
+  /** Vue compiles its templates in the browser, which is why scripts need 'unsafe-eval'. */
+  private static final String CONTENT_SECURITY_POLICY =
+      "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline';"
+          + " img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+
   private final JwtAuthFilter jwtAuthFilter;
   private final CustomDetailService userDetailsService;
 
@@ -53,11 +62,16 @@ public class SecurityConfig {
   public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
     // CSRF is off because the token travels in a header, never in a cookie the browser would send.
     return http.csrf(csrf -> csrf.disable())
+        .headers(
+            headers ->
+                headers.contentSecurityPolicy(csp -> csp.policyDirectives(CONTENT_SECURITY_POLICY)))
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(
             auth ->
                 auth.dispatcherTypeMatchers(DispatcherType.ERROR)
+                    .permitAll()
+                    .requestMatchers(WEB_APP)
                     .permitAll()
                     .requestMatchers(
                         "/auth/**", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
