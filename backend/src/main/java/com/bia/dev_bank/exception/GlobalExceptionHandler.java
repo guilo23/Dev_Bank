@@ -1,127 +1,69 @@
 package com.bia.dev_bank.exception;
 
 import jakarta.persistence.EntityNotFoundException;
-import jakarta.validation.ConstraintViolationException;
-import java.time.LocalDateTime;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.TreeMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.core.AuthenticationException;
-import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
-@SuppressWarnings("PMD.LooseCoupling")
+/** Every error leaves the API as an RFC 9457 problem, and none exposes internal details. */
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
+  private static final Logger LOG = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
-  @ControllerAdvice
-  public class ValidationExceptionHandler {
-
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Map<String, String>> handleValidationException(
-        MethodArgumentNotValidException ex) {
-      Map<String, String> errors = new HashMap<>();
-      for (FieldError error : ex.getBindingResult().getFieldErrors()) {
-        errors.put(error.getField(), error.getDefaultMessage());
-      }
-      return ResponseEntity.badRequest().body(errors);
-    }
-  }
-
-  @ExceptionHandler(EntityNotFoundException.class)
-  public ResponseEntity<Object> handleEntityNotFound(EntityNotFoundException ex) {
-    return buildErrorResponse(ex.getMessage(), HttpStatus.NOT_FOUND, "Resource not found");
-  }
-
-  @ExceptionHandler(ConstraintViolationException.class)
-  public ResponseEntity<Object> handleConstraintViolation(ConstraintViolationException ex) {
-    return buildErrorResponse(ex.getMessage(), HttpStatus.BAD_REQUEST, "Constraint violation");
-  }
-
-  @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-  public ResponseEntity<Object> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
-    String msg =
-        "Invalid parameter: "
-            + ex.getName()
-            + ", expected type: "
-            + ex.getRequiredType().getSimpleName();
-    return buildErrorResponse(msg, HttpStatus.BAD_REQUEST, "Parameter type mismatch");
-  }
-
-  protected ResponseEntity<Object> handleHttpMessageNotReadable(
-      HttpMessageNotReadableException ex,
-      HttpHeaders headers,
-      HttpStatus status,
-      WebRequest request) {
-    return buildErrorResponse("Malformed JSON request", HttpStatus.BAD_REQUEST, "Bad request");
-  }
-
+  @Override
   protected ResponseEntity<Object> handleMethodArgumentNotValid(
       MethodArgumentNotValidException ex,
       HttpHeaders headers,
-      HttpStatus status,
+      HttpStatusCode status,
       WebRequest request) {
-
-    Map<String, String> fieldErrors = new HashMap<>();
+    Map<String, String> fields = new TreeMap<>();
     ex.getBindingResult()
         .getFieldErrors()
-        .forEach(error -> fieldErrors.put(error.getField(), error.getDefaultMessage()));
-
-    Map<String, Object> body = new LinkedHashMap<>();
-    body.put("timestamp", LocalDateTime.now());
-    body.put("status", status.value());
-    body.put("error", "Validation failed");
-    body.put("message", "One or more fields are invalid");
-    body.put("fields", fieldErrors);
-
-    return new ResponseEntity<>(body, status);
+        .forEach(error -> fields.putIfAbsent(error.getField(), error.getDefaultMessage()));
+    ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, "Dados inválidos");
+    problem.setProperty("fields", fields);
+    return handleExceptionInternal(ex, problem, headers, status, request);
   }
 
-  @ExceptionHandler(Exception.class)
-  public ResponseEntity<Object> handleGenericException(Exception ex) {
-    return buildErrorResponse(
-        ex.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong");
+  @ExceptionHandler(BusinessRuleException.class)
+  public ProblemDetail handleBusinessRule(BusinessRuleException ex) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+  }
+
+  @ExceptionHandler(EntityNotFoundException.class)
+  public ProblemDetail handleNotFound(EntityNotFoundException ex) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
   }
 
   @ExceptionHandler(AccessDeniedException.class)
-  public ResponseEntity<Object> handleAccessDeniedException(AccessDeniedException ex) {
-    return ResponseEntity.status(HttpStatus.FORBIDDEN)
-        .body(
-            Map.of(
-                "status", HttpStatus.FORBIDDEN.value(),
-                "error", "Access Denied",
-                "message", ex.getMessage()));
+  public ProblemDetail handleAccessDenied(AccessDeniedException ex) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, "Acesso negado");
   }
 
-  @ExceptionHandler(AuthenticationException.class)
-  public ResponseEntity<Object> handleAuthenticationException(AuthenticationException ex) {
-    return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-        .body(
-            Map.of(
-                "status", HttpStatus.UNAUTHORIZED.value(),
-                "error", "Access Denied",
-                "Unauthorized: ", ex.getMessage()));
+  @ExceptionHandler(DataIntegrityViolationException.class)
+  public ProblemDetail handleConflict(DataIntegrityViolationException ex) {
+    LOG.warn("Data integrity violation", ex);
+    return ProblemDetail.forStatusAndDetail(
+        HttpStatus.CONFLICT, "Os dados conflitam com um registro existente");
   }
 
-  private ResponseEntity<Object> buildErrorResponse(
-      String message, HttpStatus status, String errorTitle) {
-    Map<String, Object> body = new LinkedHashMap<>();
-    body.put("timestamp", LocalDateTime.now());
-    body.put("status", status.value());
-    body.put("error", errorTitle);
-    body.put("message", message);
-
-    return new ResponseEntity<>(body, status);
+  @ExceptionHandler(Exception.class)
+  public ProblemDetail handleUnexpected(Exception ex) {
+    LOG.error("Unexpected error", ex);
+    return ProblemDetail.forStatusAndDetail(
+        HttpStatus.INTERNAL_SERVER_ERROR, "Erro inesperado. Tente novamente.");
   }
 }
