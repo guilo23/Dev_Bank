@@ -111,3 +111,7 @@ O código do backend fica em `backend/src/main/java/com/bia/dev_bank`, separado 
 [Guilherme Alves de Amorim](https://github.com/guilo23) e [Reinan Vieira](https://github.com/reinanmat)
 
 O Vue (MIT) e a fonte Archivo (OFL 1.1) estão em `backend/src/main/resources/static/vendor`, com suas licenças.
+
+## Licença
+
+[MIT](LICENSE)
