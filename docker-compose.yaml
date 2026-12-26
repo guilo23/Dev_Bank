@@ -1,49 +1,36 @@
+# Works without configuration. To change a value, copy .env.example to .env.
 services:
   postgres:
-    image: 'postgres:16-alpine'
+    image: postgres:16-alpine
     environment:
-      POSTGRES_DB: ${DATABASE_NAME}
-      POSTGRES_USER: ${DATABASE_USERNAME}
-      POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+      POSTGRES_DB: ${DATABASE_NAME:-devbank}
+      POSTGRES_USER: ${DATABASE_USERNAME:-devbank}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-devbank}
     volumes:
       - db-volume:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USERNAME} -d ${DATABASE_NAME}"]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
       timeout: 3s
-      retries: 3
-    ports:
-      - 54321:5432
-    networks:
-      - app-network
+      retries: 20
 
   app:
-    build:
-      context: ./backend
-      args:
-        - DATABASE_JDBC=jdbc:postgresql://postgres:5432/${DATABASE_NAME}
-        - DATABASE_USERNAME=${DATABASE_USERNAME}
-        - DATABASE_PASSWORD=${DATABASE_PASSWORD}
+    build: ./backend
+    environment:
+      DATABASE_JDBC: jdbc:postgresql://postgres:5432/${DATABASE_NAME:-devbank}
+      DATABASE_USERNAME: ${DATABASE_USERNAME:-devbank}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:-devbank}
+      JWT_SECRET: ${JWT_SECRET:-}
     ports:
-      - 8080:8080
+      - 127.0.0.1:${APP_PORT:-8080}:8080
     depends_on:
       postgres:
         condition: service_healthy
-    networks:
-      - app-network
-
-  web:
-    build:
-      context: ./frontend
-    depends_on:
-      - app
-    ports:
-      - 3000:3000
-    networks:
-      - app-network
-
-networks:
-  app-network:
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
 volumes:
   db-volume:
