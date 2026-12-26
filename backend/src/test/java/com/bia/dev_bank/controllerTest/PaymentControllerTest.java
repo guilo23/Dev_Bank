@@ -38,8 +38,6 @@ class PaymentControllerTest {
 
   @MockitoBean private CardPaymentsService cardPaymentsService;
 
-  @MockitoBean private CardPaymentsRepository cardPaymentsRepository;
-
   @Autowired private ObjectMapper objectMapper;
 
   @Test
@@ -48,9 +46,17 @@ class PaymentControllerTest {
     var cardPaymentId = 1L;
     CardPaymentsResponse response =
         new CardPaymentsResponse(
-            "123456", "geladeira", 1, BigDecimal.valueOf(250), LocalDate.now());
+            1L,
+            "123456",
+            "geladeira",
+            1,
+            2,
+            BigDecimal.valueOf(250),
+            BigDecimal.ZERO,
+            LocalDate.now(),
+            PayedStatus.TO_PAY);
 
-    when(cardPaymentsService.getCardPaymentsById(cardPaymentId)).thenReturn(response);
+    when(cardPaymentsService.getInstallment(cardPaymentId)).thenReturn(response);
 
     mockMvc
         .perform(get("/bia/payments/card/" + cardPaymentId).with(csrf()))
@@ -66,15 +72,58 @@ class PaymentControllerTest {
     var response =
         java.util.List.of(
             new CardPaymentsResponse(
-                "123456", "geladeira", 1, BigDecimal.valueOf(250), LocalDate.now()),
+                1L,
+                "123456",
+                "geladeira",
+                1,
+                2,
+                BigDecimal.valueOf(250),
+                BigDecimal.ZERO,
+                LocalDate.now(),
+                PayedStatus.TO_PAY),
             new CardPaymentsResponse(
-                "123456", "geladeira", 2, BigDecimal.valueOf(250), LocalDate.now()));
+                2L,
+                "123456",
+                "geladeira",
+                2,
+                2,
+                BigDecimal.valueOf(250),
+                BigDecimal.ZERO,
+                LocalDate.now(),
+                PayedStatus.TO_PAY));
 
-    when(cardPaymentsService.getCardPaymentsreportByid(cardId)).thenReturn(response);
+    when(cardPaymentsService.getInstallmentsByCard(cardId)).thenReturn(response);
 
     mockMvc
         .perform(get("/bia/payments/card-payments").param("cardId", "1").with(csrf()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.length()").value(2));
+  }
+
+  @Test
+  @WithMockUser
+  void shouldAddTransactionToLoanPayments() throws Exception {
+    var response =
+        new com.bia.dev_bank.dto.loan.LoanPaymentsResponse(
+            5L,
+            1L,
+            1,
+            LocalDate.now(),
+            PayedStatus.PAYED,
+            BigDecimal.valueOf(90),
+            BigDecimal.valueOf(80),
+            BigDecimal.TEN,
+            BigDecimal.valueOf(90),
+            LocalDate.now());
+    when(loanPaymentsService.payInstallment(eq(5L), any())).thenReturn(response);
+
+    mockMvc
+        .perform(
+            post("/bia/payments/loan/5")
+                .with(csrf())
+                .contentType("application/json")
+                .content("{\"accountNumber\": \"456\", \"amount\": 90.0}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("PAYED"));
   }
 }

@@ -2,28 +2,31 @@ package com.bia.dev_bank.serviceTest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.bia.dev_bank.dto.account.AccountRequest;
 import com.bia.dev_bank.dto.account.AccountResponse;
-import com.bia.dev_bank.dto.account.AccountUpdate;
 import com.bia.dev_bank.entity.Account;
 import com.bia.dev_bank.entity.Customer;
+import com.bia.dev_bank.entity.Transaction;
 import com.bia.dev_bank.entity.enums.AccountType;
+import com.bia.dev_bank.exception.BusinessRuleException;
 import com.bia.dev_bank.repository.AccountRepository;
+import com.bia.dev_bank.repository.CardRepository;
 import com.bia.dev_bank.repository.CustomerRepository;
+import com.bia.dev_bank.repository.TransactionRepository;
 import com.bia.dev_bank.service.AccountService;
+import com.bia.dev_bank.service.LedgerService;
+import com.bia.dev_bank.utils.NumberGenerator;
 import jakarta.persistence.EntityNotFoundException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.context.ActiveProfiles;
@@ -34,7 +37,10 @@ public class AccountServiceTest {
   @Mock private AccountRepository accountRepository;
   @Mock private CustomerRepository customerRepository;
 
-  @InjectMocks private AccountService accountService;
+  @Mock private CardRepository cardRepository;
+  @Mock private TransactionRepository transactionRepository;
+
+  private AccountService accountService;
 
   private Customer customer;
   private Account account;
@@ -42,6 +48,13 @@ public class AccountServiceTest {
 
   @BeforeEach
   void setup() {
+    accountService =
+        new AccountService(
+            accountRepository,
+            cardRepository,
+            customerRepository,
+            transactionRepository,
+            new LedgerService(accountRepository, transactionRepository));
     customer =
         new Customer(
             1L,
@@ -51,50 +64,47 @@ public class AccountServiceTest {
             "USER",
             "1985-01-01",
             "111.222.333-44",
-            "11999999999",
-            List.of());
+            "11999999999");
 
     account =
         new Account(
             "12345678-9",
             customer,
             AccountType.CHECKING,
-            new ArrayList<>(),
-            new ArrayList<>(),
-            new ArrayList<>(),
             BigDecimal.valueOf(500.0),
             LocalDate.now());
   }
 
   @Test
   void shouldMakeDebitSucelly() {
-    when(accountRepository.findByAccountNumber("12345678-9")).thenReturn(Optional.of(account));
-    accountService.debit("12345678-9", BigDecimal.valueOf(200.0));
+    when(accountRepository.findForUpdate("12345678-9")).thenReturn(Optional.of(account));
+    accountService.withdraw("12345678-9", BigDecimal.valueOf(200.0));
     assertEquals(BigDecimal.valueOf(300.0), account.getCurrentBalance());
-    verify(accountRepository).save(account);
+    verify(transactionRepository).save(any(Transaction.class));
   }
 
   @Test
   void shouldThrowExceptionOnInsufficientBalance() {
     account.setCurrentBalance(BigDecimal.valueOf(100));
-    when(accountRepository.findByAccountNumber("12345678-9")).thenReturn(Optional.of(account));
+    when(accountRepository.findForUpdate("12345678-9")).thenReturn(Optional.of(account));
     assertThrows(
-        IllegalArgumentException.class,
-        () -> accountService.debit("12345678-9", BigDecimal.valueOf(200.0)));
+        BusinessRuleException.class,
+        () -> accountService.withdraw("12345678-9", BigDecimal.valueOf(200.0)));
   }
 
   @Test
   void shouldMakeCreditSucelly() {
-    when(accountRepository.findByAccountNumber("12345678-9")).thenReturn(Optional.of(account));
-    accountService.credit("12345678-9", BigDecimal.valueOf(200.0));
+    when(accountRepository.findForUpdate("12345678-9")).thenReturn(Optional.of(account));
+    accountService.deposit("12345678-9", BigDecimal.valueOf(200.0));
     assertEquals(BigDecimal.valueOf(700.0), account.getCurrentBalance());
-    verify(accountRepository).save(account);
+    verify(transactionRepository).save(any(Transaction.class));
   }
 
   @Test
   void ShouldCreateAccountSucelly() {
     var request = new AccountRequest(AccountType.CHECKING, BigDecimal.valueOf(150.0));
     when(customerRepository.findById(1L)).thenReturn(Optional.of(customer));
+    when(accountRepository.save(any(Account.class))).thenAnswer(i -> i.getArgument(0));
 
     var response = accountService.createAccount(request, 1L);
     assertEquals("João da Silva", response.customerName());
@@ -105,7 +115,7 @@ public class AccountServiceTest {
   @Test
   void ShouldFindAccountById() {
     when(accountRepository.findByAccountNumber("12345678-9")).thenReturn(Optional.of(account));
-    var response = accountService.getAccountById("12345678-9");
+    var response = accountService.getAccount("12345678-9");
     assertEquals("João da Silva", response.customerName());
     assertEquals(BigDecimal.valueOf(500.0), response.currentBalance());
   }
@@ -124,17 +134,15 @@ public class AccountServiceTest {
     account.setAccountType(AccountType.CHECKING);
     account.setCurrentBalance(new BigDecimal("1000.00"));
 
-    AccountUpdate update = new AccountUpdate(AccountType.CHECKING, depositAmount);
+    when(accountRepository.findForUpdate(accountNumber)).thenReturn(Optional.of(account));
 
-    when(accountRepository.findByAccountNumber(accountNumber)).thenReturn(Optional.of(account));
-
-    AccountResponse response = accountService.accountDeposit(update, accountNumber);
+    AccountResponse response = accountService.deposit(accountNumber, depositAmount);
 
     assertEquals(accountNumber, response.accountNumber());
     assertEquals("Maria", response.customerName());
     assertEquals(AccountType.CHECKING, response.accountType());
     assertEquals(new BigDecimal("1500.00"), response.currentBalance());
-    verify(accountRepository).save(account);
+    verify(transactionRepository).save(any(Transaction.class));
   }
 
   @Test
@@ -151,57 +159,55 @@ public class AccountServiceTest {
     account.setAccountType(AccountType.SAVINGS);
     account.setCurrentBalance(new BigDecimal("1000.00"));
 
-    AccountUpdate update = new AccountUpdate(AccountType.SAVINGS, withdrawAmount);
+    when(accountRepository.findForUpdate(accountNumber)).thenReturn(Optional.of(account));
 
-    when(accountRepository.findByAccountNumber(accountNumber)).thenReturn(Optional.of(account));
-
-    AccountResponse response = accountService.accountCashOut(update, accountNumber);
+    AccountResponse response = accountService.withdraw(accountNumber, withdrawAmount);
 
     assertEquals(accountNumber, response.accountNumber());
     assertEquals("Carlos", response.customerName());
     assertEquals(AccountType.SAVINGS, response.accountType());
     assertEquals(new BigDecimal("700.00"), response.currentBalance());
-    verify(accountRepository).save(account);
+    verify(transactionRepository).save(any(Transaction.class));
   }
 
   @Test
   void shouldThrowExceptionWhenAccountNotFoundForDeposit() {
     String accountNumber = "999999";
-    AccountUpdate update = new AccountUpdate(AccountType.CHECKING, new BigDecimal("100.00"));
+    BigDecimal amount = new BigDecimal("100.00");
 
-    when(accountRepository.findByAccountNumber(accountNumber)).thenReturn(Optional.empty());
+    when(accountRepository.findForUpdate(accountNumber)).thenReturn(Optional.empty());
 
     assertThrows(
-        EntityNotFoundException.class, () -> accountService.accountDeposit(update, accountNumber));
+        EntityNotFoundException.class, () -> accountService.deposit(accountNumber, amount));
   }
 
   @Test
   void shouldThrowExceptionWhenAccountNotFoundForWithdraw() {
     String accountNumber = "999999";
-    AccountUpdate update = new AccountUpdate(AccountType.CHECKING, new BigDecimal("100.00"));
+    BigDecimal amount = new BigDecimal("100.00");
 
-    when(accountRepository.findByAccountNumber(accountNumber)).thenReturn(Optional.empty());
+    when(accountRepository.findForUpdate(accountNumber)).thenReturn(Optional.empty());
 
     assertThrows(
-        EntityNotFoundException.class, () -> accountService.accountCashOut(update, accountNumber));
+        EntityNotFoundException.class, () -> accountService.withdraw(accountNumber, amount));
   }
 
   @Test
   void shouldThrowExceptionWhenAccountNotFound() {
     when(accountRepository.findByAccountNumber("0000000-0")).thenReturn(Optional.empty());
-    assertThrows(EntityNotFoundException.class, () -> accountService.getAccountById("0000000-0"));
+    assertThrows(EntityNotFoundException.class, () -> accountService.getAccount("0000000-0"));
   }
 
   @Test
   void ShouldDeleteAccountSucelly() {
-    when(accountRepository.findByAccountNumber("12345678-9")).thenReturn(Optional.of(account));
-    accountService.accountDelete("12345678-9");
+    when(accountRepository.findForUpdate("12345678-9")).thenReturn(Optional.of(account));
+    accountService.deleteAccount("12345678-9");
     verify(accountRepository).delete(account);
   }
 
   @Test
   void shouldGenerateAccountNumberWithCheckDigit() {
-    String accountNumber = AccountService.generateAccountNumberWithCheckDigit();
+    String accountNumber = NumberGenerator.accountNumber();
     assertEquals(10, accountNumber.length());
   }
 }

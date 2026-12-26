@@ -2,320 +2,176 @@ package com.bia.dev_bank.service;
 
 import com.bia.dev_bank.dto.card.CardResponse;
 import com.bia.dev_bank.dto.card.CreditRequest;
-import com.bia.dev_bank.dto.card.CreditUpdate;
 import com.bia.dev_bank.dto.payments.CardPaymentsRequest;
 import com.bia.dev_bank.dto.payments.CardPaymentsResponse;
-import com.bia.dev_bank.dto.report.StatementResponse;
-import com.bia.dev_bank.entity.Account;
 import com.bia.dev_bank.entity.Card;
 import com.bia.dev_bank.entity.CardPayments;
 import com.bia.dev_bank.entity.CreditPurchase;
+import com.bia.dev_bank.entity.Transaction;
 import com.bia.dev_bank.entity.enums.CardType;
 import com.bia.dev_bank.entity.enums.PayedStatus;
-import com.bia.dev_bank.repository.AccountRepository;
+import com.bia.dev_bank.entity.enums.TransactionType;
+import com.bia.dev_bank.exception.BusinessRuleException;
 import com.bia.dev_bank.repository.CardPaymentsRepository;
 import com.bia.dev_bank.repository.CardRepository;
-import com.bia.dev_bank.utils.SecurityUtil;
+import com.bia.dev_bank.repository.CreditPurchaseRepository;
+import com.bia.dev_bank.utils.Installments;
+import com.bia.dev_bank.utils.NumberGenerator;
 import jakarta.persistence.EntityNotFoundException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class CardService {
-
   private final CardRepository cardRepository;
-  private final AccountRepository accountRepository;
   private final CardPaymentsRepository cardPaymentsRepository;
-  private final CardPaymentsService cardPaymentsService;
-  private final SecurityUtil securityUtil;
+  private final CreditPurchaseRepository creditPurchaseRepository;
+  private final LedgerService ledger;
 
-  public CardResponse cardCreate(CreditRequest request, String accountNumber) {
-    var custumerId = securityUtil.getCurrentUserId();
-    Account acc =
-        accountRepository
-            .findByAccountNumber(accountNumber)
-            .orElseThrow(() -> new EntityNotFoundException("account not found"));
-
-    if (!acc.getCustomer().getId().equals(custumerId)) {
-      throw new AccessDeniedException("permission denied");
+  @Transactional
+  public CardResponse createCard(CreditRequest request, String accountNumber) {
+    boolean isCredit = request.cardType() == CardType.CREDIT;
+    if (isCredit && request.cardLimit() == null) {
+      throw new BusinessRuleException("Informe o limite do cartão de crédito");
     }
-    var account =
-        accountRepository
-            .findByAccountNumber(accountNumber)
-            .orElseThrow(() -> new EntityNotFoundException("account not found"));
-    BigDecimal limit =
-        request.cardType() == CardType.CREDIT ? request.cardLimit() : account.getCurrentBalance();
+    var account = ledger.lock(accountNumber);
     var card =
         new Card(
             null,
-            request.cardNumber(),
+            newCardNumber(),
             request.cardType(),
-            limit,
+            isCredit ? request.cardLimit() : null,
             BigDecimal.ZERO,
-            new ArrayList<>(),
-            new ArrayList<>(),
             account);
-    cardRepository.save(card);
-    return new CardResponse(card);
-  }
-
-  public void increaseLimit(BigDecimal plusLimit, Long id) {
-    var card = cardRepository.findById(id).orElseThrow(() -> new RuntimeException());
-
-    if (plusLimit.compareTo(BigDecimal.ZERO) == 1) {
-      if (card.getCardType().equals(CardType.CREDIT)) {
-        card.setCardLimit(card.getCardLimit().add(plusLimit));
-      } else {
-        new RuntimeException("you can not increase the limit on a debit card");
-      }
-    } else if (plusLimit.compareTo(BigDecimal.ZERO) == 0) {
-      new RuntimeException("type a value bigger than zero");
-    } else {
-      new RuntimeException("negative numbers are not cool");
-    }
+    return new CardResponse(cardRepository.save(card));
   }
 
   @Transactional
-  public CardPaymentsResponse addCreditCardPayment(CardPaymentsRequest request) {
-    var cardVerify = cardRepository.findCardByCardNumber(request.cardNumber());
-    var custumerId = securityUtil.getCurrentUserId();
-    Account account =
-        accountRepository
-            .findByAccountNumber(cardVerify.get().getAccount().getAccountNumber())
-            .orElseThrow(() -> new EntityNotFoundException("acount not found"));
+  public CardPaymentsResponse buyWithCredit(CardPaymentsRequest request) {
+    var card = lockCard(request.cardNumber());
+    card.require(CardType.CREDIT);
+    card.useLimit(request.totalBuying());
 
-    if (!account.getCustomer().getId().equals(custumerId)) {
-      throw new AccessDeniedException("permission denied");
+    var today = LocalDate.now();
+    var amounts = Installments.split(request.totalBuying(), request.installmentNumber());
+    List<CardPayments> installments = new ArrayList<>();
+    for (int i = 0; i < amounts.size(); i++) {
+      installments.add(
+          CardPayments.builder()
+              .productName(request.productName())
+              .totalBuying(request.totalBuying())
+              .installmentNumber(i + 1)
+              .installmentCount(amounts.size())
+              .installmentAmount(amounts.get(i))
+              .paidAmount(BigDecimal.ZERO)
+              .dueDate(today.plusMonths(i + 1L))
+              .paid(PayedStatus.TO_PAY)
+              .card(card)
+              .build());
     }
-    var card =
-        cardRepository
-            .findCardByCardNumber(request.cardNumber())
-            .orElseThrow(() -> new EntityNotFoundException("card not found"));
-    var currentDate = LocalDate.now();
-    List<CardPayments> payments = new ArrayList<>();
-    for (int i = 0; i < request.installmentNumber(); i++) {
-      CardPayments payment = new CardPayments();
-      payment.setInstallmentNumber(request.installmentNumber());
-      payment.setCard(card);
-      payment.setDueDate(currentDate.plusMonths(i + 1));
-      payment.setProductName(request.productName());
-      payment.setTotalBuying(request.totalBuying());
-      payment.calculatedPaymentsDetails();
-      payment.setPaid(PayedStatus.TO_PAY);
-      payments.add(payment);
-    }
-    cardPaymentsRepository.saveAll(payments);
-    card.getPurchases()
-        .add(
-            new CreditPurchase(
-                null,
-                request.productName(),
-                request.totalBuying(),
-                LocalDate.now(),
-                request.installmentNumber(),
-                card));
-    card.setCardBilling(card.getCardBilling().add(payments.get(0).getTotalBuying()));
-    return new CardPaymentsResponse(
-        card.getCardNumber(),
-        payments.get(0).getProductName(),
-        payments.get(0).getInstallmentNumber(),
-        payments.get(0).getInstallmentAmount(),
-        payments.get(0).getDueDate());
+    creditPurchaseRepository.save(
+        new CreditPurchase(
+            null, request.productName(), request.totalBuying(), today, amounts.size(), card));
+    return new CardPaymentsResponse(cardPaymentsRepository.saveAll(installments).get(0));
   }
 
-  public List<StatementResponse> cardsDebitPaymentsReport(String cardNumber) {
-    var cardVerify = cardRepository.findCardByCardNumber(cardNumber);
-    var custumerId = securityUtil.getCurrentUserId();
-    Account account =
-        accountRepository
-            .findByAccountNumber(cardVerify.get().getAccount().getAccountNumber())
-            .orElseThrow(() -> new EntityNotFoundException("account not found"));
-    if (!account.getCustomer().getId().equals(custumerId)) {
-      throw new AccessDeniedException("permission denied");
-    }
-    var card =
-        cardRepository
-            .findCardByCardNumber(cardNumber)
-            .orElseThrow(() -> new EntityNotFoundException("card not found"));
-    if (CardType.DEBIT.equals(card.getCardType())) {
-      List<CardPayments> payments = cardPaymentsRepository.findByCardId(card.getId());
-      return payments.stream()
-          .map(
-              px ->
-                  new StatementResponse(
-                      "debit payment",
-                      px.getTotalBuying(),
-                      px.getPaymentDate(),
-                      String.format("debit payment %s of", px.getProductName())))
-          .toList();
-    } else {
-      List<StatementResponse> returns = new ArrayList<>();
-      returns.add(
-          new StatementResponse(
-              "type unknow", BigDecimal.ZERO, LocalDate.now(), "card type invalid"));
-      return returns;
-    }
+  @Transactional
+  public CardPaymentsResponse buyWithDebit(CardPaymentsRequest request) {
+    var card = lockCard(request.cardNumber());
+    card.require(CardType.DEBIT);
+
+    var today = LocalDate.now();
+    var purchase =
+        cardPaymentsRepository.save(
+            CardPayments.builder()
+                .productName(request.productName())
+                .totalBuying(request.totalBuying())
+                .installmentNumber(1)
+                .installmentCount(1)
+                .installmentAmount(request.totalBuying())
+                .paidAmount(request.totalBuying())
+                .dueDate(today)
+                .paymentDate(today)
+                .paid(PayedStatus.PAYED)
+                .card(card)
+                .build());
+    ledger.post(
+        Transaction.builder()
+            .type(TransactionType.DEBIT_PURCHASE)
+            .description(request.productName())
+            .amount(request.totalBuying())
+            .originAccount(card.getAccount())
+            .cardPayment(purchase)
+            .build());
+    return new CardPaymentsResponse(purchase);
   }
 
-  public List<StatementResponse> cardsCreditPaymentsReport(String cardNumber) {
-    var cardVerify = cardRepository.findCardByCardNumber(cardNumber);
-    var custumerId = securityUtil.getCurrentUserId();
-    Account account =
-        accountRepository
-            .findByAccountNumber(cardVerify.get().getAccount().getAccountNumber())
-            .orElseThrow(() -> new EntityNotFoundException("account not found"));
-    if (!account.getCustomer().getId().equals(custumerId)) {
-      throw new AccessDeniedException("permission denied");
-    }
-    var card =
-        cardRepository
-            .findCardByCardNumber(cardNumber)
-            .orElseThrow(() -> new EntityNotFoundException("cardNumber not found"));
-    if (CardType.CREDIT.equals(card.getCardType())) {
-      List<CreditPurchase> purchases = card.getPurchases();
-      return purchases.stream()
-          .map(
-              px ->
-                  new StatementResponse(
-                      "credit payment",
-                      px.getAmount(),
-                      px.getPurchaseDate(),
-                      String.format("buy of one %s", px.getProductName())))
-          .toList();
-    } else {
-      List<StatementResponse> returns = new ArrayList<>();
-      returns.add(
-          new StatementResponse("", BigDecimal.ZERO, LocalDate.now(), "card type not found"));
-      return returns;
-    }
-  }
-
-  public CardResponse getCardById(Long id) {
-    var cardVerify = cardRepository.findById(id);
-    var custumerId = securityUtil.getCurrentUserId();
-    Account account =
-        accountRepository
-            .findByAccountNumber(cardVerify.get().getAccount().getAccountNumber())
-            .orElseThrow(() -> new EntityNotFoundException("account not found"));
-    if (!account.getCustomer().getId().equals(custumerId)) {
-      throw new AccessDeniedException("permission denied");
-    }
-    var card =
-        cardRepository
-            .findById(id)
-            .orElseThrow(() -> new EntityNotFoundException("card not found"));
+  @Transactional
+  public CardResponse increaseLimit(Long cardId, BigDecimal extra) {
+    var card = lockCard(cardId);
+    card.require(CardType.CREDIT);
+    card.changeLimit(card.getCardLimit().add(extra));
     return new CardResponse(card);
   }
 
-  public List<CardResponse> getAllCardByAccountNumber(String accountNumber) {
-    var custumerId = securityUtil.getCurrentUserId();
-    Account account =
-        accountRepository
-            .findByAccountNumber(accountNumber)
-            .orElseThrow(() -> new EntityNotFoundException("account not found"));
-    if (!account.getCustomer().getId().equals(custumerId)) {
-      throw new AccessDeniedException("permission denied");
-    }
-
-    var cards =
-        cardRepository
-            .findAllCardsByAccountAccountNumber(accountNumber)
-            .orElseThrow(() -> new EntityNotFoundException("card not found"));
-
-    return cards.stream().map(CardResponse::new).collect(Collectors.toList());
+  @Transactional
+  public CardResponse updateLimit(Long cardId, BigDecimal limit) {
+    var card = lockCard(cardId);
+    card.changeLimit(limit);
+    return new CardResponse(card);
   }
 
-  public List<Card> getAllCardForReport(String accountNumber) {
+  public CardResponse getCard(Long cardId) {
     return cardRepository
-        .findAllCardsByAccountAccountNumber(accountNumber)
-        .orElseThrow(() -> new EntityNotFoundException("card not found"));
+        .findById(cardId)
+        .map(CardResponse::new)
+        .orElseThrow(CardService::notFound);
+  }
+
+  public List<CardResponse> getCardsByAccount(String accountNumber) {
+    return cardRepository.findByAccountAccountNumberOrderById(accountNumber).stream()
+        .map(CardResponse::new)
+        .toList();
   }
 
   @Transactional
-  public CardResponse cardUpdate(CreditUpdate update, Long id) {
-    var cardVerify = cardRepository.findById(id);
-    var custumerId = securityUtil.getCurrentUserId();
-    Account account =
-        accountRepository
-            .findByAccountNumber(cardVerify.get().getAccount().getAccountNumber())
-            .orElseThrow(() -> new EntityNotFoundException("account not found"));
-    if (!account.getCustomer().getId().equals(custumerId)) {
-      throw new AccessDeniedException("permission denied");
+  public void deleteCard(Long cardId) {
+    var card = lockCard(cardId);
+    if (cardPaymentsRepository.existsByCardId(cardId)) {
+      throw new BusinessRuleException("Cartões com compras não podem ser excluídos");
     }
-    var card =
-        cardRepository
-            .findById(id)
-            .orElseThrow(() -> new EntityNotFoundException("card not found"));
-    card.setCardLimit(update.cardLimit());
-    return new CardResponse(card);
+    cardRepository.delete(card);
   }
 
-  public void cardDelete(Long id) {
-    var cardVerify =
+  private Card lockCard(String cardNumber) {
+    ledger.lock(
         cardRepository
-            .findById(id)
-            .orElseThrow(() -> new EntityNotFoundException("card not found"));
-    var custumerId = securityUtil.getCurrentUserId();
-    Account account =
-        accountRepository
-            .findByAccountNumber(cardVerify.getAccount().getAccountNumber())
-            .orElseThrow(() -> new EntityNotFoundException("account not found"));
-    if (!account.getCustomer().getId().equals(custumerId)) {
-      throw new AccessDeniedException("permission denied");
-    }
-
-    cardRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("card not found"));
-    cardRepository.deleteById(id);
+            .findAccountNumberByCardNumber(cardNumber)
+            .orElseThrow(CardService::notFound));
+    return cardRepository.findByCardNumber(cardNumber).orElseThrow(CardService::notFound);
   }
 
-  @Transactional
-  public void payActualBilling(List<CardPayments> cardPayments) {
-    if (cardPayments.isEmpty()) {
-      return;
-    }
-    var balance = cardPayments.get(0).getCard().getAccount();
-    for (CardPayments temp : cardPayments) {
-      cardPaymentsService.addTransactionToCardPayments(temp.getId(), temp.getInstallmentAmount());
-      balance.setCurrentBalance(balance.getCurrentBalance().subtract(temp.getInstallmentAmount()));
-    }
+  private Card lockCard(Long cardId) {
+    ledger.lock(cardRepository.findAccountNumberById(cardId).orElseThrow(CardService::notFound));
+    return cardRepository.findById(cardId).orElseThrow(CardService::notFound);
   }
 
-  public CardPayments addDebitCardPayment(CardPaymentsRequest request) {
-    var cardVerify = cardRepository.findCardByCardNumber(request.cardNumber());
-    var custumerId = securityUtil.getCurrentUserId();
-    Account account =
-        accountRepository
-            .findByAccountNumber(cardVerify.get().getAccount().getAccountNumber())
-            .orElseThrow(() -> new EntityNotFoundException("account not found"));
-    if (!account.getCustomer().getId().equals(custumerId)) {
-      throw new AccessDeniedException("permission denied");
-    }
-    var card =
-        cardRepository
-            .findCardByCardNumber(request.cardNumber())
-            .orElseThrow(() -> new EntityNotFoundException("card not found"));
-    CardPayments payment =
-        new CardPayments(
-            null,
-            request.productName(),
-            request.totalBuying(),
-            1,
-            request.totalBuying(),
-            request.totalBuying(),
-            null,
-            LocalDate.now(),
-            PayedStatus.TO_PAY,
-            card,
-            new ArrayList<>());
-    cardPaymentsRepository.save(payment);
-    return payment;
+  private String newCardNumber() {
+    String number;
+    do {
+      number = NumberGenerator.cardNumber();
+    } while (cardRepository.existsByCardNumber(number));
+    return number;
+  }
+
+  private static EntityNotFoundException notFound() {
+    return new EntityNotFoundException("Cartão não encontrado");
   }
 }

@@ -40,6 +40,8 @@ class LoanControllerTest {
 
   @MockitoBean private LoanService loanService;
 
+  @MockitoBean private com.bia.dev_bank.service.LoanPaymentsService loanPaymentsService;
+
   @Autowired private ObjectMapper objectMapper;
 
   private Customer originCustomer;
@@ -55,16 +57,25 @@ class LoanControllerTest {
   @WithMockUser
   void shouldCreateLoan() throws Exception {
     LoanRequest request =
-        new LoanRequest(new BigDecimal(10000.0), new BigDecimal(0.1), 12, LoanType.PERSONAL);
+        new LoanRequest(
+            "123", new BigDecimal("10000.00"), new BigDecimal("0.1"), 12, LoanType.PERSONAL);
     LoanResponse response =
         new LoanResponse(
-            originCustomer.getName(), new BigDecimal(10000.0), new BigDecimal(11000.0), 12);
+            1L,
+            LoanType.PERSONAL,
+            originCustomer.getName(),
+            new BigDecimal("10000.0"),
+            new BigDecimal("0.1"),
+            new BigDecimal("11000.0"),
+            new BigDecimal("11000.0"),
+            12,
+            java.time.LocalDate.now());
 
-    when(loanService.createLoan(any(), any())).thenReturn(response);
+    when(loanService.createLoan(any())).thenReturn(response);
 
     mockMvc
         .perform(
-            post("/bia/loans/1")
+            post("/bia/loans")
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
@@ -77,7 +88,15 @@ class LoanControllerTest {
   void shouldReturnLoanById() throws Exception {
     LoanResponse response =
         new LoanResponse(
-            originCustomer.getName(), new BigDecimal(10000.0), new BigDecimal(917.0), 12);
+            1L,
+            LoanType.PERSONAL,
+            originCustomer.getName(),
+            new BigDecimal("10000.0"),
+            new BigDecimal("0.1"),
+            new BigDecimal("11000.0"),
+            new BigDecimal("917.0"),
+            12,
+            java.time.LocalDate.now());
 
     when(loanService.findLoanById(1L)).thenReturn(response);
 

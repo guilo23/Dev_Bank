@@ -10,22 +10,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.bia.dev_bank.controller.TransactionController;
 import com.bia.dev_bank.dto.transaction.TransactionRequest;
 import com.bia.dev_bank.dto.transaction.TransactionResponse;
-import com.bia.dev_bank.entity.Account;
-import com.bia.dev_bank.entity.Customer;
-import com.bia.dev_bank.entity.Transaction;
+import com.bia.dev_bank.entity.enums.TransactionType;
 import com.bia.dev_bank.security.CustomDetailService;
 import com.bia.dev_bank.security.JwtUtil;
-import com.bia.dev_bank.service.LoanPaymentsService;
 import com.bia.dev_bank.service.TransactionService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
@@ -37,140 +32,78 @@ import org.springframework.test.web.servlet.MockMvc;
 @WebMvcTest(TransactionController.class)
 @ActiveProfiles("test")
 class TransactionControllerTest {
-
   @Autowired private MockMvc mockMvc;
-
-  @MockitoBean private JwtUtil jwtUtil;
-
-  @MockitoBean private CustomDetailService customDetailService;
-
   @Autowired private ObjectMapper objectMapper;
-
+  @MockitoBean private JwtUtil jwtUtil;
+  @MockitoBean private CustomDetailService customDetailService;
   @MockitoBean private TransactionService transactionService;
 
-  @MockitoBean private LoanPaymentsService loanPaymentsService;
-
-  @BeforeEach
-  public void setup() {}
+  private static TransactionResponse transaction(String amount) {
+    return new TransactionResponse(
+        1L,
+        TransactionType.TRANSFER,
+        new BigDecimal(amount),
+        "Transferência",
+        "123",
+        "João",
+        "456",
+        "Maria",
+        LocalDate.now());
+  }
 
   @Test
   @WithMockUser
   void shouldCreateTransactionSuccessfully() throws Exception {
-    TransactionRequest request = new TransactionRequest(BigDecimal.valueOf(100.0), "456");
-    TransactionResponse response =
-        new TransactionResponse(BigDecimal.valueOf(100.0), "Maria", "joão", LocalDate.now());
-
-    when(transactionService.createTransaction(any(TransactionRequest.class), eq("123")))
-        .thenReturn(response);
+    when(transactionService.transfer(any(TransactionRequest.class), eq("123")))
+        .thenReturn(transaction("100.0"));
 
     mockMvc
         .perform(
             post("/bia/transactions/123")
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(request)))
+                .content(
+                    objectMapper.writeValueAsString(
+                        new TransactionRequest(new BigDecimal("100.0"), "456"))))
         .andExpect(status().isOk())
-        .andExpect(content().string(org.hamcrest.Matchers.containsString("Maria")));
+        .andExpect(jsonPath("$.receiverName").value("Maria"));
   }
 
   @Test
   @WithMockUser
   void shouldGetTransactionById() throws Exception {
-    TransactionResponse response =
-        new TransactionResponse(BigDecimal.valueOf(200.0), "João", "Maria", LocalDate.now());
-
-    when(transactionService.getTransactionById(1L)).thenReturn(response);
+    when(transactionService.getTransaction(1L)).thenReturn(transaction("200.0"));
 
     mockMvc
-        .perform(get("/bia/transactions/1").with(csrf()))
+        .perform(get("/bia/transactions/1"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.amount").value(200.0))
-        .andExpect(jsonPath("$.receiverName").value("João"));
+        .andExpect(jsonPath("$.receiverName").value("Maria"));
   }
 
   @Test
   @WithMockUser
   void shouldGetTransactionsByAccountNumber() throws Exception {
-    List<TransactionResponse> responses =
-        List.of(
-            new TransactionResponse(BigDecimal.valueOf(50.0), "Maria", "João", LocalDate.now()));
-
-    when(transactionService.getTransactionByAccountNumber("123")).thenReturn(responses);
+    when(transactionService.getStatement("123"))
+        .thenReturn(List.of(transaction("50.0"), transaction("150.0")));
 
     mockMvc
-        .perform(get("/bia/transactions/account/123").with(csrf()))
+        .perform(get("/bia/transactions/account/123"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].amount").value(50.0));
-  }
-
-  @Test
-  @WithMockUser
-  void shouldAddTransactionToLoanPayments() throws Exception {
-    Long loanPaymentsId = 5L;
-    TransactionRequest request = new TransactionRequest(BigDecimal.valueOf(90.0), "456");
-    System.out.println(objectMapper.writeValueAsString(request));
-
-    mockMvc
-        .perform(
-            post("/bia/transactions/loanPayments/5")
-                .with(csrf())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(request)))
-        .andDo(result -> System.out.println("Response status: " + result.getResponse().getStatus()))
-        .andDo(
-            result ->
-                System.out.println("Response body: " + result.getResponse().getContentAsString()))
-        .andExpect(status().isOk())
-        .andExpect(content().string("payed"));
+        .andExpect(jsonPath("$[0].amount").value(50.0))
+        .andExpect(jsonPath("$[1].amount").value(150.0));
   }
 
   @Test
   @WithMockUser
   void shouldGetTransactionsByAccountPageable() throws Exception {
-    String accountNumber = "12345";
-    Customer senderCustomer = new Customer();
-    senderCustomer.setName("Sender");
-    Account senderAccount = new Account();
-    senderAccount.setCustomer(senderCustomer);
-
-    Customer receiverCustomer = new Customer();
-    receiverCustomer.setName("Receiver");
-    Account receiverAccount = new Account();
-    receiverAccount.setCustomer(receiverCustomer);
-
-    Transaction transaction = new Transaction();
-    transaction.setId(1L);
-    transaction.setAmount(BigDecimal.valueOf(100));
-    transaction.setOriginAccount(senderAccount);
-    transaction.setDestinyAccount(receiverAccount);
-    transaction.setTransactionDate(LocalDate.now());
-
-    Page<Transaction> transactionPage = new PageImpl<>(List.of(transaction));
-
-    when(transactionService.getTransactionsForAccount(eq(accountNumber), any(Pageable.class)))
-        .thenReturn(transactionPage);
+    when(transactionService.getStatement(eq("12345"), any(Pageable.class)))
+        .thenReturn(new PageImpl<>(List.of(transaction("100"))));
 
     mockMvc
-        .perform(get("/bia/transactions/page").param("accountNumber", accountNumber).with(csrf()))
+        .perform(get("/bia/transactions/page").param("accountNumber", "12345"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.content[0].amount").value(100));
-  }
-
-  @Test
-  @WithMockUser
-  void shouldGetTransactionsByAccountList() throws Exception {
-    String accountNumber = "12345";
-    List<TransactionResponse> responses =
-        List.of(
-            new TransactionResponse(
-                BigDecimal.valueOf(150.0), "Another Sender", "Another Receiver", LocalDate.now()));
-
-    when(transactionService.getAllTransactionsForAccount(accountNumber)).thenReturn(responses);
-
-    mockMvc
-        .perform(
-            get("/bia/transactions/by-account").param("accountNumber", accountNumber).with(csrf()))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].amount").value(150.0));
+        .andExpect(jsonPath("$.content[0].amount").value(100))
+        .andExpect(jsonPath("$.page.totalElements").value(1));
   }
 }

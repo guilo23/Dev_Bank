@@ -1,25 +1,16 @@
 package com.bia.dev_bank.entity.enums;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonValue;
-import java.util.Locale;
+import java.math.BigDecimal;
 
 public enum PayedStatus {
-  PAYED,
   TO_PAY,
-  NOT_PAYED,
-  PARTIAL;
+  PARTIAL,
+  PAYED;
 
-  @JsonCreator
-  public static PayedStatus fromString(String value) {
-    if (value == null) {
-      return null;
+  public static PayedStatus of(BigDecimal paid, BigDecimal expected) {
+    if (paid.compareTo(expected) >= 0) {
+      return PAYED;
     }
-    return PayedStatus.valueOf(value.trim().toUpperCase(Locale.ROOT));
-  }
-
-  @JsonValue
-  public String toValue() {
-    return this.name();
+    return paid.signum() > 0 ? PARTIAL : TO_PAY;
   }
 }

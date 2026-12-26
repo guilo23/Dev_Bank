@@ -11,7 +11,6 @@ import com.bia.dev_bank.entity.Customer;
 import com.bia.dev_bank.repository.CustomerRepository;
 import com.bia.dev_bank.service.CustomerService;
 import jakarta.persistence.EntityNotFoundException;
-import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +26,10 @@ import org.springframework.test.context.ActiveProfiles;
 public class CustomerServiceTest {
 
   @Mock private CustomerRepository customerRepository;
+
+  @Mock private com.bia.dev_bank.repository.AccountRepository accountRepository;
+
+  @Mock private com.bia.dev_bank.repository.LoanRepository loanRepository;
 
   @Mock private PasswordEncoder passwordEncoder;
 
@@ -45,8 +48,7 @@ public class CustomerServiceTest {
             "USER",
             "1990-05-20",
             "123.456.789-00",
-            "11999999999",
-            List.of());
+            "11999999999");
   }
 
   @Test

@@ -1,59 +1,54 @@
 package com.bia.dev_bank.serviceTest;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.*;
 
-import com.bia.dev_bank.dto.card.CardResponse;
-import com.bia.dev_bank.dto.card.CreditRequest;
-import com.bia.dev_bank.dto.card.CreditUpdate;
-import com.bia.dev_bank.dto.payments.CardPaymentsRequest;
-import com.bia.dev_bank.dto.payments.CardPaymentsResponse;
-import com.bia.dev_bank.dto.report.StatementResponse;
+import com.bia.dev_bank.dto.card.*;
+import com.bia.dev_bank.dto.payments.*;
 import com.bia.dev_bank.entity.*;
-import com.bia.dev_bank.entity.enums.AccountType;
-import com.bia.dev_bank.entity.enums.CardType;
-import com.bia.dev_bank.entity.enums.PayedStatus;
-import com.bia.dev_bank.repository.AccountRepository;
-import com.bia.dev_bank.repository.CardPaymentsRepository;
-import com.bia.dev_bank.repository.CardRepository;
+import com.bia.dev_bank.entity.enums.*;
+import com.bia.dev_bank.exception.BusinessRuleException;
+import com.bia.dev_bank.repository.*;
 import com.bia.dev_bank.service.CardService;
-import com.bia.dev_bank.utils.SecurityUtil;
+import com.bia.dev_bank.service.LedgerService;
 import jakarta.persistence.EntityNotFoundException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.context.ActiveProfiles;
 
 @ExtendWith(MockitoExtension.class)
-@ActiveProfiles("test")
 public class CardServiceTest {
-
-  @InjectMocks private CardService cardService;
+  private static final String CREDIT_NUMBER = "5555666677778888";
+  private static final String DEBIT_NUMBER = "1111222233334444";
 
   @Mock private CardRepository cardRepository;
-
   @Mock private CardPaymentsRepository cardPaymentsRepository;
-
-  @Mock private SecurityUtil securityUtil;
-
+  @Mock private CreditPurchaseRepository creditPurchaseRepository;
   @Mock private AccountRepository accountRepository;
+  @Mock private TransactionRepository transactionRepository;
 
+  private CardService cardService;
   private Account account;
-  private Card card;
-  private Customer customer;
+  private Card debitCard;
+  private Card creditCard;
 
   @BeforeEach
   void setup() {
-    customer =
+    cardService =
+        new CardService(
+            cardRepository,
+            cardPaymentsRepository,
+            creditPurchaseRepository,
+            new LedgerService(accountRepository, transactionRepository));
+    var customer =
         new Customer(
             1L,
             "João da Silva",
@@ -62,268 +57,150 @@ public class CardServiceTest {
             "USER",
             "1985-01-01",
             "111.222.333-44",
-            "11999999999",
-            List.of());
-
+            "11999999999");
     account =
         new Account(
-            "123456",
-            customer,
-            AccountType.CHECKING,
-            new ArrayList<>(),
-            new ArrayList<>(),
-            new ArrayList<>(),
-            BigDecimal.valueOf(500.0),
-            LocalDate.now());
-
-    card =
+            "123456", customer, AccountType.CHECKING, new BigDecimal("500"), LocalDate.now());
+    debitCard = new Card(1L, DEBIT_NUMBER, CardType.DEBIT, null, BigDecimal.ZERO, account);
+    creditCard =
         new Card(
-            1L,
-            "1111222233334444",
-            CardType.DEBIT,
-            BigDecimal.ZERO,
-            BigDecimal.ZERO,
-            new ArrayList<>(),
-            new ArrayList<>(),
+            2L,
+            CREDIT_NUMBER,
+            CardType.CREDIT,
+            new BigDecimal("4000"),
+            new BigDecimal("1000"),
             account);
+    lenient().when(accountRepository.findForUpdate("123456")).thenReturn(Optional.of(account));
+    for (var card : List.of(debitCard, creditCard)) {
+      var id = card.getId();
+      var number = card.getCardNumber();
+      lenient().when(cardRepository.findById(id)).thenReturn(Optional.of(card));
+      lenient().when(cardRepository.findByCardNumber(number)).thenReturn(Optional.of(card));
+      lenient().when(cardRepository.findAccountNumberById(id)).thenReturn(Optional.of("123456"));
+      lenient()
+          .when(cardRepository.findAccountNumberByCardNumber(number))
+          .thenReturn(Optional.of("123456"));
+    }
   }
 
   @Test
   void shouldCreateDebitCardSuccessfully() {
-    CreditRequest request = new CreditRequest(CardType.DEBIT, "1111222233334444", BigDecimal.ZERO);
+    when(cardRepository.save(any(Card.class))).thenAnswer(i -> i.getArgument(0));
 
-    when(securityUtil.getCurrentUserId()).thenReturn(1L);
-    when(accountRepository.findByAccountNumber("123456")).thenReturn(Optional.of(account));
-    when(cardRepository.save(any(Card.class))).thenAnswer(i -> i.getArguments()[0]);
+    CardResponse response =
+        cardService.createCard(new CreditRequest(CardType.DEBIT, null), "123456");
 
-    CardResponse response = cardService.cardCreate(request, "123456");
-
-    assertEquals("1111222233334444", response.cardNumber());
-    assertEquals(BigDecimal.valueOf(500.0), response.cardLimit());
+    assertEquals(16, response.cardNumber().length());
+    assertNull(response.cardLimit());
     verify(cardRepository).save(any(Card.class));
   }
 
   @Test
   void shouldCreateCreditCardSuccessfully() {
-    CreditRequest request =
-        new CreditRequest(CardType.CREDIT, "5555666677778888", BigDecimal.valueOf(2000));
+    when(cardRepository.save(any(Card.class))).thenAnswer(i -> i.getArgument(0));
 
-    when(securityUtil.getCurrentUserId()).thenReturn(1L);
-    when(accountRepository.findByAccountNumber("123456")).thenReturn(Optional.of(account));
-    when(cardRepository.save(any(Card.class))).thenAnswer(i -> i.getArguments()[0]);
+    CardResponse response =
+        cardService.createCard(
+            new CreditRequest(CardType.CREDIT, new BigDecimal("2000")), "123456");
 
-    CardResponse response = cardService.cardCreate(request, "123456");
-
-    assertEquals("5555666677778888", response.cardNumber());
-    assertEquals(BigDecimal.valueOf(2000), response.cardLimit());
+    assertEquals(16, response.cardNumber().length());
+    assertEquals(new BigDecimal("2000"), response.cardLimit());
     verify(cardRepository).save(any(Card.class));
   }
 
   @Test
   void shouldAddCreditCardPaymentSuccessfully() {
-    Card card = new Card();
-    card.setCardType(CardType.CREDIT);
-    card.setCardBilling(BigDecimal.valueOf(1000.00));
-    card.setPurchases(new ArrayList<>());
-    card.setCardNumber("123456");
-    Account acc = new Account();
-    acc.setCustomer(customer);
-    card.setAccount(acc);
+    when(cardPaymentsRepository.saveAll(anyList())).thenAnswer(i -> i.getArgument(0));
 
-    CardPaymentsRequest request =
-        new CardPaymentsRequest("123456", "Notebook", new BigDecimal("3000.00"), 3);
+    CardPaymentsResponse response =
+        cardService.buyWithCredit(
+            new CardPaymentsRequest(CREDIT_NUMBER, "Notebook", new BigDecimal("3000.00"), 3));
 
-    when(securityUtil.getCurrentUserId()).thenReturn(1L);
-    when(cardRepository.findCardByCardNumber("123456")).thenReturn(Optional.of(card));
-    when(accountRepository.findByAccountNumber(null)).thenReturn(Optional.of(acc));
-
-    CardPaymentsResponse response = cardService.addCreditCardPayment(request);
-
-    assertEquals("123456", response.cardNumber());
+    assertEquals(CREDIT_NUMBER, response.cardNumber());
     assertEquals("Notebook", response.productName());
-    assertEquals(3, response.installmentNumber());
-    assertNotNull(response.installmentAmount());
+    assertEquals(1, response.installmentNumber());
+    assertEquals(3, response.installmentCount());
+    assertEquals(new BigDecimal("1000.00"), response.installmentAmount());
+    assertEquals(new BigDecimal("4000.00"), creditCard.getCardBilling());
     verify(cardPaymentsRepository, times(1)).saveAll(anyList());
-  }
-
-  @Test
-  void shouldReturnDebitPaymentsReport() {
-    Card card = new Card();
-    card.setId(1L);
-    card.setCardType(CardType.DEBIT);
-    card.setCardNumber("111222");
-    Account acc = new Account();
-    acc.setCustomer(customer);
-    card.setAccount(acc);
-
-    List<CardPayments> payments =
-        List.of(
-            new CardPayments(
-                1L,
-                "Produto A",
-                new BigDecimal("100.00"),
-                1,
-                BigDecimal.ZERO,
-                BigDecimal.ZERO,
-                LocalDate.now(),
-                LocalDate.now(),
-                PayedStatus.TO_PAY,
-                card,
-                new ArrayList<>()),
-            new CardPayments(
-                2L,
-                "Produto B",
-                new BigDecimal("200.00"),
-                1,
-                BigDecimal.ZERO,
-                BigDecimal.ZERO,
-                LocalDate.now(),
-                LocalDate.now(),
-                PayedStatus.TO_PAY,
-                card,
-                new ArrayList<>()));
-
-    when(securityUtil.getCurrentUserId()).thenReturn(1L);
-    when(cardRepository.findCardByCardNumber("111222")).thenReturn(Optional.of(card));
-    when(accountRepository.findByAccountNumber(null)).thenReturn(Optional.of(acc));
-    when(cardPaymentsRepository.findByCardId(1L)).thenReturn(payments);
-
-    List<StatementResponse> result = cardService.cardsDebitPaymentsReport("111222");
-
-    assertEquals(2, result.size());
-    assertTrue(result.get(0).description().contains("Produto A"));
-  }
-
-  @Test
-  void shouldReturnCreditPaymentsReport() {
-    Card card = new Card();
-    card.setCardType(CardType.CREDIT);
-    card.setCardNumber("999888");
-    Account acc = new Account();
-    acc.setCustomer(customer);
-    card.setAccount(acc);
-
-    CreditPurchase purchase =
-        new CreditPurchase(null, "Teclado", new BigDecimal("150.00"), LocalDate.now(), 2, card);
-    card.setPurchases(List.of(purchase));
-
-    when(securityUtil.getCurrentUserId()).thenReturn(1L);
-    when(cardRepository.findCardByCardNumber("999888")).thenReturn(Optional.of(card));
-    when(accountRepository.findByAccountNumber(null)).thenReturn(Optional.of(acc));
-
-    List<StatementResponse> result = cardService.cardsCreditPaymentsReport("999888");
-
-    assertEquals(1, result.size());
-    assertEquals("one Teclado", result.get(0).description().split("of ")[1]);
+    verify(creditPurchaseRepository).save(any(CreditPurchase.class));
   }
 
   @Test
   void shouldThrowExceptionWhenAccountNotFoundOnCreate() {
-    CreditRequest request = new CreditRequest(CardType.DEBIT, "0000111122223333", BigDecimal.ZERO);
-    when(securityUtil.getCurrentUserId()).thenReturn(1L);
-    when(accountRepository.findByAccountNumber("000000")).thenReturn(Optional.empty());
+    when(accountRepository.findForUpdate("000000")).thenReturn(Optional.empty());
 
-    assertThrows(EntityNotFoundException.class, () -> cardService.cardCreate(request, "000000"));
+    assertThrows(
+        EntityNotFoundException.class,
+        () -> cardService.createCard(new CreditRequest(CardType.DEBIT, null), "000000"));
   }
 
   @Test
   void shouldReturnCardById() {
-    when(securityUtil.getCurrentUserId()).thenReturn(1L);
-    when(cardRepository.findById(1L)).thenReturn(Optional.of(card));
-    when(accountRepository.findByAccountNumber("123456")).thenReturn(Optional.of(account));
-
-    CardResponse response = cardService.getCardById(1L);
-
-    assertEquals("1111222233334444", response.cardNumber());
+    assertEquals(DEBIT_NUMBER, cardService.getCard(1L).cardNumber());
   }
 
   @Test
   void shouldThrowExceptionWhenCardNotFoundById() {
     when(cardRepository.findById(99L)).thenReturn(Optional.empty());
 
-    assertThrows(NoSuchElementException.class, () -> cardService.getCardById(99L));
+    assertThrows(EntityNotFoundException.class, () -> cardService.getCard(99L));
   }
 
   @Test
   void shouldReturnCardsByAccountNumber() {
-    when(securityUtil.getCurrentUserId()).thenReturn(1L);
-    when(accountRepository.findByAccountNumber("123456")).thenReturn(Optional.of(account));
-    when(cardRepository.findAllCardsByAccountAccountNumber("123456"))
-        .thenReturn(Optional.of(List.of(card)));
+    when(cardRepository.findByAccountAccountNumberOrderById("123456"))
+        .thenReturn(List.of(debitCard));
 
-    List<CardResponse> responses = cardService.getAllCardByAccountNumber("123456");
+    List<CardResponse> responses = cardService.getCardsByAccount("123456");
 
     assertEquals(1, responses.size());
-    assertEquals("1111222233334444", responses.get(0).cardNumber());
-  }
-
-  @Test
-  void shouldReturnCardsForReport() {
-    when(cardRepository.findAllCardsByAccountAccountNumber("123456"))
-        .thenReturn(Optional.of(List.of(card)));
-
-    List<Card> responses = cardService.getAllCardForReport("123456");
-
-    assertEquals(1, responses.size());
-    assertEquals("1111222233334444", responses.get(0).getCardNumber());
+    assertEquals(DEBIT_NUMBER, responses.get(0).cardNumber());
   }
 
   @Test
   void shouldUpdateCardLimitSuccessfully() {
-    when(securityUtil.getCurrentUserId()).thenReturn(1L);
-    when(cardRepository.findById(1L)).thenReturn(Optional.of(card));
-    when(accountRepository.findByAccountNumber("123456")).thenReturn(Optional.of(account));
+    assertEquals(
+        new BigDecimal("5000"), cardService.updateLimit(2L, new BigDecimal("5000")).cardLimit());
+  }
 
-    CreditUpdate update = new CreditUpdate(BigDecimal.valueOf(5000));
-    CardResponse response = cardService.cardUpdate(update, 1L);
-
-    assertEquals(BigDecimal.valueOf(5000), response.cardLimit());
+  @Test
+  void shouldRejectLimitBelowWhatIsInUse() {
+    assertThrows(
+        BusinessRuleException.class, () -> cardService.updateLimit(2L, new BigDecimal("999")));
   }
 
   @Test
   void shouldDeleteCardById() {
-    when(securityUtil.getCurrentUserId()).thenReturn(1L);
-    when(cardRepository.findById(1L)).thenReturn(Optional.of(card));
-    when(accountRepository.findByAccountNumber("123456")).thenReturn(Optional.of(account));
+    cardService.deleteCard(1L);
 
-    cardService.cardDelete(1L);
-
-    verify(cardRepository).deleteById(1L);
+    verify(cardRepository).delete(debitCard);
   }
 
   @Test
   void shouldThrowExceptionWhenDeletingNonExistentCard() {
-    when(cardRepository.findById(2L)).thenReturn(Optional.empty());
+    when(cardRepository.findAccountNumberById(99L)).thenReturn(Optional.empty());
 
-    assertThrows(EntityNotFoundException.class, () -> cardService.cardDelete(2L));
+    assertThrows(EntityNotFoundException.class, () -> cardService.deleteCard(99L));
   }
 
   @Test
   void shouldIncreaseLimitSuccessfully() {
-    Card card = new Card();
-    card.setCardType(CardType.CREDIT);
-    card.setCardLimit(new BigDecimal("1000"));
+    cardService.increaseLimit(2L, new BigDecimal("500"));
 
-    when(cardRepository.findById(1L)).thenReturn(Optional.of(card));
-
-    cardService.increaseLimit(new BigDecimal("500"), 1L);
-
-    assertEquals(new BigDecimal("1500"), card.getCardLimit());
+    assertEquals(new BigDecimal("4500"), creditCard.getCardLimit());
   }
 
   @Test
   void shouldAddDebitCardPaymentSuccessfully() {
-    CardPaymentsRequest request =
-        new CardPaymentsRequest("1111222233334444", "Fone", new BigDecimal("300"), 1);
+    when(cardPaymentsRepository.save(any(CardPayments.class))).thenAnswer(i -> i.getArgument(0));
 
-    when(securityUtil.getCurrentUserId()).thenReturn(1L);
-    when(cardRepository.findCardByCardNumber("1111222233334444")).thenReturn(Optional.of(card));
-    when(accountRepository.findByAccountNumber("123456")).thenReturn(Optional.of(account));
-    when(cardPaymentsRepository.save(any(CardPayments.class))).thenAnswer(i -> i.getArguments()[0]);
+    CardPaymentsResponse response =
+        cardService.buyWithDebit(
+            new CardPaymentsRequest(DEBIT_NUMBER, "Fone", new BigDecimal("300"), 1));
 
-    CardPayments response = cardService.addDebitCardPayment(request);
-
-    assertEquals("Fone", response.getProductName());
-    assertEquals(new BigDecimal("300"), response.getTotalBuying());
+    assertEquals("Fone", response.productName());
+    assertEquals(new BigDecimal("300"), response.installmentAmount());
+    assertEquals(new BigDecimal("200"), account.getCurrentBalance());
   }
 }

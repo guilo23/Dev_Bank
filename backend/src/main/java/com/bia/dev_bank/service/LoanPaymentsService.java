@@ -1,103 +1,62 @@
 package com.bia.dev_bank.service;
 
-import com.bia.dev_bank.dto.transaction.TransactionRequest;
-import com.bia.dev_bank.dto.transaction.TransactionResponse;
-import com.bia.dev_bank.entity.LoanPayments;
+import com.bia.dev_bank.dto.loan.LoanPaymentRequest;
+import com.bia.dev_bank.dto.loan.LoanPaymentsResponse;
 import com.bia.dev_bank.entity.Transaction;
-import com.bia.dev_bank.entity.enums.PayedStatus;
-import com.bia.dev_bank.repository.AccountRepository;
+import com.bia.dev_bank.entity.enums.TransactionType;
 import com.bia.dev_bank.repository.LoanPaymentsRepository;
-import com.bia.dev_bank.repository.TransactionRepository;
-import com.bia.dev_bank.utils.SecurityUtil;
 import jakarta.persistence.EntityNotFoundException;
-import java.math.BigDecimal;
-import java.time.LocalDate;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class LoanPaymentsService {
   private final LoanPaymentsRepository loanPaymentsRepository;
-  private final TransactionRepository transactionRepository;
-  private final AccountRepository accountRepository;
-  public final SecurityUtil securityUtil;
+  private final LedgerService ledger;
 
-  public LoanPayments getLoanPaymentsById(Long id) {
-    var custumerId = securityUtil.getCurrentUserId();
-    var loan =
-        loanPaymentsRepository
-            .findById(id)
-            .orElseThrow(() -> new EntityNotFoundException("loan not found"));
-    if (!loan.getLoan().getCustomer().getId().equals(custumerId)) {
-      throw new AccessDeniedException("permission denied");
-    }
+  public List<LoanPaymentsResponse> getInstallments(Long loanId) {
+    return loanPaymentsRepository.findByLoanIdOrderByInstallmentNumber(loanId).stream()
+        .map(LoanPaymentsResponse::new)
+        .toList();
+  }
+
+  public LoanPaymentsResponse getInstallment(Long id) {
     return loanPaymentsRepository
         .findById(id)
-        .orElseThrow(() -> new EntityNotFoundException("report not found"));
+        .map(LoanPaymentsResponse::new)
+        .orElseThrow(LoanPaymentsService::installmentNotFound);
   }
 
-  public LoanPayments updatePaidAmount(Long loanPaymentId) {
-    LoanPayments payment = getLoanPaymentsById(loanPaymentId);
-
-    BigDecimal totalPaid =
-        payment.getTransactions().stream()
-            .map(t -> t.getAmount() != null ? t.getAmount() : BigDecimal.ZERO)
-            .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-    payment.setPaidAmount(totalPaid);
-    updateLoanPaymentStatus(payment);
-    return loanPaymentsRepository.save(payment);
-  }
-
-  public TransactionResponse addTransactionToLoanPayment(
-      Long loanPaymentId, TransactionRequest request) {
-    var custumerId = securityUtil.getCurrentUserId();
-    var loan =
+  /** Pays an installment, fully or in part, from any account of the borrower. */
+  @Transactional
+  public LoanPaymentsResponse payInstallment(Long id, LoanPaymentRequest request) {
+    var account = ledger.lock(request.accountNumber());
+    var installment =
         loanPaymentsRepository
-            .findById(loanPaymentId)
-            .orElseThrow(() -> new EntityNotFoundException("loan not found"));
-    if (!loan.getLoan().getCustomer().getId().equals(custumerId)) {
-      throw new AccessDeniedException("permission denied");
-    }
-    var payment = getLoanPaymentsById(loanPaymentId);
-    var account =
-        accountRepository
-            .findByAccountNumber(request.destinyAccountNumber())
-            .orElseThrow(() -> new EntityNotFoundException("not found"));
-    var transaction =
-        new Transaction(null, request.amount(), null, account, null, null, LocalDate.now());
-    transaction.setLoanPayment(payment);
-    transaction.setTransactionDate(LocalDate.now());
-
-    Transaction saved = transactionRepository.save(transaction);
-    updatePaidAmount(loanPaymentId);
-
-    return new TransactionResponse(saved);
+            .findForUpdate(id)
+            .orElseThrow(LoanPaymentsService::installmentNotFound);
+    installment.pay(request.amount());
+    ledger.post(
+        Transaction.builder()
+            .type(TransactionType.LOAN_PAYMENT)
+            .description(
+                "Empréstimo nº %d (%d/%d)"
+                    .formatted(
+                        installment.getLoan().getId(),
+                        installment.getInstallmentNumber(),
+                        installment.getLoan().getInstallments()))
+            .amount(request.amount())
+            .originAccount(account)
+            .loanPayment(installment)
+            .build());
+    return new LoanPaymentsResponse(installment);
   }
 
-  public void updateLoanPaymentStatus(LoanPayments payment) {
-    Double expected =
-        Double.parseDouble(
-            payment.getPaymentAmount() != null ? String.valueOf(payment.getPaymentAmount()) : "0");
-    Double paid =
-        Double.parseDouble(
-            payment.getPaidAmount() != null ? String.valueOf(payment.getPaidAmount()) : "0");
-
-    LocalDate today = LocalDate.now();
-    LocalDate scheduledDate = payment.getScheduledPaymentDate();
-
-    if (paid >= expected) {
-      payment.setPayedStatus(PayedStatus.PAYED);
-      payment.setPaidDate(today);
-    } else if (paid > 0) {
-      payment.setPayedStatus(PayedStatus.PARTIAL);
-      payment.setPaidDate(today);
-    } else if (today.isAfter(scheduledDate)) {
-      payment.setPayedStatus(PayedStatus.TO_PAY);
-    } else {
-      payment.setPayedStatus(PayedStatus.TO_PAY);
-    }
+  private static EntityNotFoundException installmentNotFound() {
+    return new EntityNotFoundException("Parcela não encontrada");
   }
 }

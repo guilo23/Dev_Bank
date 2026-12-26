@@ -8,6 +8,7 @@ import com.bia.dev_bank.entity.Account;
 import com.bia.dev_bank.entity.Card;
 import com.bia.dev_bank.entity.CardPayments;
 import com.bia.dev_bank.entity.Customer;
+import com.bia.dev_bank.entity.enums.AccountType;
 import com.bia.dev_bank.entity.enums.CardType;
 import com.bia.dev_bank.entity.enums.PayedStatus;
 import com.bia.dev_bank.repository.AccountRepository;
@@ -47,12 +48,16 @@ public class CardPaymentsRepositoryTest {
     customer.setEmail("test@customer.com");
     customer.setPassword("password");
     customer.setBirthday("23-01-2002");
+    customer.setRole("USER");
+    customer.setCPF("111.222.333-44");
     customer = customerRepository.save(customer);
 
     account = new Account();
     account.setAccountNumber("123456");
     account.setCustomer(customer);
     account.setCurrentBalance(BigDecimal.valueOf(1000));
+    account.setAccountType(AccountType.CHECKING);
+    account.setDateOpened(LocalDate.now());
     account = accountRepository.save(account);
 
     card = new Card();
@@ -72,7 +77,7 @@ public class CardPaymentsRepositoryTest {
     payment.setPaidAmount(BigDecimal.valueOf(150.0));
     payment.setInstallmentAmount(BigDecimal.valueOf(150.0));
     payment.setDueDate(LocalDate.now().plusMonths(1));
-    payment.setPaid(PayedStatus.NOT_PAYED);
+    payment.setPaid(PayedStatus.TO_PAY);
     payment.setPaymentDate(null);
     payment.setProductName("Test Product");
     payment.setTotalBuying(BigDecimal.valueOf(600.0));
@@ -93,7 +98,7 @@ public class CardPaymentsRepositoryTest {
     payment.setPaidAmount(BigDecimal.valueOf(100.0));
     payment.setInstallmentAmount(BigDecimal.valueOf(100.0));
     payment.setDueDate(LocalDate.now().plusMonths(1));
-    payment.setPaid(PayedStatus.NOT_PAYED);
+    payment.setPaid(PayedStatus.TO_PAY);
     payment.setPaymentDate(null);
     payment.setProductName("Test Product");
     payment.setTotalBuying(BigDecimal.valueOf(500.0));

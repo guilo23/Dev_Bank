@@ -4,17 +4,23 @@ import com.bia.dev_bank.dto.costumer.CustomerRequest;
 import com.bia.dev_bank.dto.costumer.CustomerResponse;
 import com.bia.dev_bank.dto.costumer.CustomerUpdate;
 import com.bia.dev_bank.entity.Customer;
+import com.bia.dev_bank.exception.BusinessRuleException;
+import com.bia.dev_bank.repository.AccountRepository;
 import com.bia.dev_bank.repository.CustomerRepository;
+import com.bia.dev_bank.repository.LoanRepository;
 import jakarta.persistence.EntityNotFoundException;
-import java.util.List;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@RequiredArgsConstructor
 public class CustomerService {
-  @Autowired private CustomerRepository customerRepository;
-  @Autowired private PasswordEncoder passwordEncoder;
+  private final CustomerRepository customerRepository;
+  private final AccountRepository accountRepository;
+  private final LoanRepository loanRepository;
+  private final PasswordEncoder passwordEncoder;
 
   public CustomerResponse createCustomer(CustomerRequest request) {
     var customer =
@@ -26,8 +32,7 @@ public class CustomerService {
             "USER",
             request.birthday(),
             request.CPF(),
-            request.phoneNumber(),
-            List.of());
+            request.phoneNumber());
     customerRepository.save(customer);
     return new CustomerResponse(
         customer.getId(),
@@ -41,8 +46,7 @@ public class CustomerService {
     var customer =
         customerRepository
             .findById(costumerId)
-            .orElseThrow(
-                () -> new EntityNotFoundException("customer not found with id: " + costumerId));
+            .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado"));
 
     return new CustomerResponse(
         customer.getId(),
@@ -56,7 +60,7 @@ public class CustomerService {
     var customer =
         customerRepository
             .findById(id)
-            .orElseThrow(() -> new EntityNotFoundException("customer not found with id: " + id));
+            .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado"));
     customer.setEmail(update.email());
     customer.setPassword(passwordEncoder.encode(update.password()));
     customer.setPhoneNumber(update.phoneNumber());
@@ -70,7 +74,11 @@ public class CustomerService {
         customer.getPhoneNumber());
   }
 
+  @Transactional
   public void customerDelete(Long id) {
+    if (accountRepository.existsByCustomerId(id) || loanRepository.existsByCustomerId(id)) {
+      throw new BusinessRuleException("Clientes com contas ou empréstimos não podem ser excluídos");
+    }
     customerRepository.deleteById(id);
   }
 }

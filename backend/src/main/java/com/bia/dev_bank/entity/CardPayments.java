@@ -1,13 +1,13 @@
 package com.bia.dev_bank.entity;
 
 import com.bia.dev_bank.entity.enums.PayedStatus;
+import com.bia.dev_bank.exception.BusinessRuleException;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
 import lombok.*;
 
+/** One installment of a card purchase. A debit purchase is a single, already paid installment. */
 @Entity
 @Table(name = "tb_card_payments")
 @NoArgsConstructor
@@ -20,34 +20,46 @@ public class CardPayments {
   @GeneratedValue(strategy = GenerationType.IDENTITY)
   private Long id;
 
+  @Column(nullable = false)
   private String productName;
 
-  @Column(precision = 10, scale = 2, nullable = false)
-  private BigDecimal installmentAmount;
-
-  private int installmentNumber;
-
-  @Column(precision = 10, scale = 2)
+  @Column(nullable = false, precision = 15, scale = 2)
   private BigDecimal totalBuying;
 
-  @Column(precision = 10, scale = 2)
+  /** Position of this installment, from 1 to installmentCount. */
+  private int installmentNumber;
+
+  private int installmentCount;
+
+  @Column(nullable = false, precision = 15, scale = 2)
+  private BigDecimal installmentAmount;
+
+  @Column(nullable = false, precision = 15, scale = 2)
   private BigDecimal paidAmount;
 
+  @Column(nullable = false)
   private LocalDate dueDate;
 
   private LocalDate paymentDate;
 
   @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
   private PayedStatus paid;
 
-  @ManyToOne
-  @JoinColumn(name = "card_id", nullable = false)
+  @ManyToOne(optional = false)
+  @JoinColumn(name = "card_id")
   private Card card;
 
-  @OneToMany(mappedBy = "cardPayment", cascade = CascadeType.ALL)
-  private List<Transaction> transactions = new ArrayList<>();
+  public BigDecimal outstanding() {
+    return installmentAmount.subtract(paidAmount);
+  }
 
-  public void calculatedPaymentsDetails() {
-    this.installmentAmount = totalBuying.divide(new BigDecimal(installmentNumber), 2);
+  public void pay(BigDecimal amount) {
+    if (amount.compareTo(outstanding()) > 0) {
+      throw new BusinessRuleException("O valor é maior que o restante da parcela");
+    }
+    paidAmount = paidAmount.add(amount);
+    paid = PayedStatus.of(paidAmount, installmentAmount);
+    paymentDate = LocalDate.now();
   }
 }

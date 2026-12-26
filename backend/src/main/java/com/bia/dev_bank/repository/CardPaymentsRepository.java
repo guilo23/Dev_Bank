@@ -1,37 +1,26 @@
 package com.bia.dev_bank.repository;
 
-import com.bia.dev_bank.entity.*;
-import java.util.*;
-import org.springframework.data.jpa.repository.*;
-import org.springframework.data.repository.query.*;
-import org.springframework.stereotype.*;
+import com.bia.dev_bank.entity.CardPayments;
+import com.bia.dev_bank.entity.enums.PayedStatus;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
-@Repository
 public interface CardPaymentsRepository extends JpaRepository<CardPayments, Long> {
-  List<CardPayments> findByCardId(Long id);
+  List<CardPayments> findByCardIdOrderByDueDateAscIdAsc(Long cardId);
 
-  List<CardPayments> findAllByCardId(Long id);
+  List<CardPayments> findByCardIdAndPaidNotAndDueDateBetweenOrderByDueDateAscIdAsc(
+      Long cardId, PayedStatus status, LocalDate start, LocalDate end);
 
-  @Query(
-      """
-          SELECT cp FROM CardPayments cp
-          WHERE cp.card.id = :cardId
-            AND CAST(cp.dueDate AS string) LIKE :month%
-            AND cp.paid = "NOT_PAYED"
-          ORDER BY cp.dueDate DESC
-          """)
-  Optional<List<CardPayments>> findByCardIdAndMonth(
-      @Param("cardId") Long cardId, @Param("month") String month);
+  List<CardPayments> findByCardIdOrderByDueDateDescIdDesc(Long cardId);
 
-  @Query(
-      """
-              SELECT cp FROM CardPayments cp
-              WHERE cp.productName = :productName
-                AND cp.installmentNumber = :installment
-                AND cp.paid = "NOT_PAYED"
-              """)
-  Optional<CardPayments> findByProductNameAndInstallmentNumber(
-      @Param("productName") String productName, @Param("installment") int installment);
+  @Query("SELECT p.card.account.accountNumber FROM CardPayments p WHERE p.id = :id")
+  Optional<String> findAccountNumberById(@Param("id") Long id);
+
+  boolean existsByCardId(Long cardId);
 
   boolean existsByIdAndCardAccountCustomerId(Long id, Long customerId);
 }

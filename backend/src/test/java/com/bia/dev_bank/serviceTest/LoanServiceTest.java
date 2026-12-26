@@ -5,12 +5,15 @@ import static org.mockito.Mockito.*;
 
 import com.bia.dev_bank.dto.loan.LoanRequest;
 import com.bia.dev_bank.dto.loan.LoanResponse;
+import com.bia.dev_bank.entity.Account;
 import com.bia.dev_bank.entity.Customer;
 import com.bia.dev_bank.entity.Loan;
 import com.bia.dev_bank.entity.enums.LoanType;
-import com.bia.dev_bank.repository.CustomerRepository;
+import com.bia.dev_bank.repository.AccountRepository;
 import com.bia.dev_bank.repository.LoanPaymentsRepository;
 import com.bia.dev_bank.repository.LoanRepository;
+import com.bia.dev_bank.repository.TransactionRepository;
+import com.bia.dev_bank.service.LedgerService;
 import com.bia.dev_bank.service.LoanService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -25,16 +28,20 @@ import org.springframework.test.context.ActiveProfiles;
 class LoanServiceTest {
 
   private LoanRepository loanRepository;
-  private CustomerRepository customerRepository;
+  private AccountRepository accountRepository;
   private LoanPaymentsRepository loanPaymentsRepository;
   private LoanService loanService;
 
   @BeforeEach
   void setUp() {
     loanRepository = mock(LoanRepository.class);
-    customerRepository = mock(CustomerRepository.class);
+    accountRepository = mock(AccountRepository.class);
     loanPaymentsRepository = mock(LoanPaymentsRepository.class);
-    loanService = new LoanService(loanRepository, customerRepository, loanPaymentsRepository);
+    loanService =
+        new LoanService(
+            loanRepository,
+            loanPaymentsRepository,
+            new LedgerService(accountRepository, mock(TransactionRepository.class)));
   }
 
   @Test
@@ -42,15 +49,20 @@ class LoanServiceTest {
     // Arrange
     Long customerId = 1L;
     LoanRequest request =
-        new LoanRequest(new BigDecimal("10000"), new BigDecimal("0.1"), 12, LoanType.PERSONAL);
+        new LoanRequest(
+            "123", new BigDecimal("10000"), new BigDecimal("0.1"), 12, LoanType.PERSONAL);
 
     Customer customer = new Customer();
     customer.setId(customerId);
-    when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
+    Account account = new Account();
+    account.setCustomer(customer);
+    account.setCurrentBalance(BigDecimal.ZERO);
+    when(accountRepository.findForUpdate("123")).thenReturn(Optional.of(account));
+    when(loanRepository.save(any(Loan.class))).thenAnswer(i -> i.getArgument(0));
 
     ArgumentCaptor<Loan> loanCaptor = ArgumentCaptor.forClass(Loan.class);
 
-    LoanResponse response = loanService.createLoan(request, customerId);
+    LoanResponse response = loanService.createLoan(request);
 
     verify(loanRepository, times(1)).save(loanCaptor.capture());
     verify(loanPaymentsRepository, times(1)).saveAll(any());
@@ -64,20 +76,22 @@ class LoanServiceTest {
 
     assertEquals(response.loanAmount(), request.loanAmount());
     assertEquals(response.installments(), request.installments());
+    assertEquals(0, new BigDecimal("11000").compareTo(response.totalPayable()));
+    assertEquals(request.loanAmount(), account.getCurrentBalance());
   }
 
   @Test
-  void shouldThrowExceptionWhenCustomerNotFound() {
+  void shouldThrowExceptionWhenAccountNotFound() {
     // Arrange
-    Long customerId = 99L;
     LoanRequest request =
-        new LoanRequest(new BigDecimal("5000"), new BigDecimal("0.15"), 10, LoanType.PERSONAL);
-    when(customerRepository.findById(customerId)).thenReturn(Optional.empty());
+        new LoanRequest(
+            "123", new BigDecimal("5000"), new BigDecimal("0.15"), 10, LoanType.PERSONAL);
+    when(accountRepository.findForUpdate("123")).thenReturn(Optional.empty());
 
     RuntimeException exception =
-        assertThrows(RuntimeException.class, () -> loanService.createLoan(request, customerId));
+        assertThrows(RuntimeException.class, () -> loanService.createLoan(request));
 
-    assertTrue(exception.getMessage().contains("customer not found for this id: "));
+    assertTrue(exception.getMessage().contains("Conta não encontrada"));
   }
 
   @Test
@@ -92,8 +106,7 @@ class LoanServiceTest {
             null,
             null,
             new BigDecimal("0.1"),
-            new Customer(),
-            List.of());
+            new Customer());
     Loan loan2 =
         new Loan(
             2L,
@@ -104,10 +117,9 @@ class LoanServiceTest {
             null,
             null,
             new BigDecimal("0.2"),
-            new Customer(),
-            List.of());
+            new Customer());
 
-    when(loanRepository.findByCustomerId(1L)).thenReturn(List.of(loan1, loan2));
+    when(loanRepository.findByCustomerIdOrderByIdDesc(1L)).thenReturn(List.of(loan1, loan2));
 
     List<LoanResponse> loans = loanService.findLoansByCustomer(1L);
 
@@ -129,8 +141,7 @@ class LoanServiceTest {
             null,
             null,
             new BigDecimal("0.1"),
-            new Customer(),
-            List.of());
+            new Customer());
 
     when(loanRepository.findById(loanId)).thenReturn(Optional.of(loan));
 

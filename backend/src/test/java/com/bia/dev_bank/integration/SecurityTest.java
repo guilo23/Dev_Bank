@@ -76,7 +76,7 @@ class SecurityTest extends ApiTest {
   @Test
   void customerCannotMoveSomeoneElsesMoney() {
     String anaAccount = openAccount(ana, "0.00");
-    var withdrawal = Map.of("currentBalance", 100);
+    var withdrawal = Map.of("amount", 100);
     var transfer = Map.of("amount", 100, "destinyAccountNumber", anaAccount);
 
     assertThat(post("/bia/account/balanceOut/" + brunoAccount, ana, withdrawal).status())

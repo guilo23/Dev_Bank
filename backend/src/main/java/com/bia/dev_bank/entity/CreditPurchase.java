@@ -9,7 +9,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
-@Table(name = "tb_creditPhurcase")
+@Table(name = "tb_credit_purchase")
 @NoArgsConstructor
 @AllArgsConstructor
 @Getter
@@ -19,10 +19,18 @@ public class CreditPurchase {
   @GeneratedValue(strategy = GenerationType.IDENTITY)
   private Long id;
 
+  @Column(nullable = false)
   private String productName;
+
+  @Column(nullable = false, precision = 15, scale = 2)
   private BigDecimal amount;
+
+  @Column(nullable = false)
   private LocalDate purchaseDate;
+
   private Integer installmentNumber;
 
-  @ManyToOne private Card card;
+  @ManyToOne(optional = false)
+  @JoinColumn(name = "card_id")
+  private Card card;
 }

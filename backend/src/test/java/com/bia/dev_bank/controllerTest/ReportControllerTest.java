@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.bia.dev_bank.controller.ReportController;
 import com.bia.dev_bank.dto.report.StatementResponse;
+import com.bia.dev_bank.entity.enums.CardType;
 import com.bia.dev_bank.security.CustomDetailService;
 import com.bia.dev_bank.security.JwtUtil;
 import com.bia.dev_bank.service.CardService;
@@ -44,7 +45,7 @@ public class ReportControllerTest {
   @Test
   @WithMockUser
   void shouldListAllTransactionByAccountNumber() throws Exception {
-    when(transactionService.getStatementByAccountNumber("12345"))
+    when(reportService.accountReport("12345"))
         .thenReturn(
             java.util.List.of(
                 new StatementResponse(
@@ -60,7 +61,7 @@ public class ReportControllerTest {
   @Test
   @WithMockUser
   void shouldListAllcardDebitbyCardNumber() throws Exception {
-    when(cardService.cardsDebitPaymentsReport("12345"))
+    when(reportService.cardReport("12345", CardType.DEBIT))
         .thenReturn(
             java.util.List.of(
                 new StatementResponse(
@@ -76,7 +77,7 @@ public class ReportControllerTest {
   @Test
   @WithMockUser
   void shouldListAllReport() throws Exception {
-    when(reportService.allcardReports("12345"))
+    when(reportService.fullReport("12345"))
         .thenReturn(
             java.util.List.of(
                 new StatementResponse(
@@ -92,7 +93,7 @@ public class ReportControllerTest {
   @Test
   @WithMockUser
   void shouldListAllcardCreditbyCardNumber() throws Exception {
-    when(cardService.cardsCreditPaymentsReport("12345"))
+    when(reportService.cardReport("12345", CardType.CREDIT))
         .thenReturn(
             java.util.List.of(
                 new StatementResponse(
