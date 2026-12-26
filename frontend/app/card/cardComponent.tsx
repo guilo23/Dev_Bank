@@ -10,6 +10,7 @@ import { CreditCard, Eye, EyeOff, Lock, Unlock, Settings } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { getCards } from '@/service/card';
 import { cardResponse } from '@/types/card';
+import { useRouter } from 'next/navigation';
 
 // Extendendo os dados sem alterar cardResponse
 type ExtendedCard = cardResponse & {
@@ -23,6 +24,7 @@ export default function CardManagement() {
   const [showCardNumbers, setShowCardNumbers] = useState(false);
   const [cards, setCards] = useState<ExtendedCard[]>([]);
   const [loading, setLoading] = useState(true);
+  const router = useRouter();
 
   useEffect(() => {
     const fetchData = async () => {
@@ -275,7 +277,11 @@ export default function CardManagement() {
                   <CreditCard className="h-6 w-6" />
                   Request Increase Limit
                 </Button>
-                <Button variant="outline" className="h-20 flex-col gap-2">
+                <Button
+                  variant="outline"
+                  className="h-20 flex-col gap-2"
+                  onClick={() => router.push('/card/installments')}
+                >
                   <Settings className="h-6 w-6" />
                   pay Installment
                 </Button>

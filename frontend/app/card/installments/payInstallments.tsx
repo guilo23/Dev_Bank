@@ -1,29 +1,37 @@
+'use client';
 import { useState, useEffect } from 'react';
-import { Button } from '@/components/ui/button'; // Assuming you have a Button component
-
+import { mapPaymentToUi } from '@/service/mapper/payment.mapper';
+import { PaymentResponseUi } from '@/types/payment';
+import { Button } from '@/components/ui/button';
 import { payActualBilling, getActualBilling } from '@/service/cardPayment';
 
 export default function PayInstallment() {
-  const [installments, setInstallments] = useState([]);
-  const [selectedInstallment, setSelectedInstallment] = useState(null);
+  const [installments, setInstallments] =
+  useState<PaymentResponseUi[]>([]);
+  const [selectedInstallment, setSelectedInstallment] = useState<number | null>(null);
   const [advancePayment, setAdvancePayment] = useState(false);
   const [numToAdvance, setNumToAdvance] = useState(1);
-  const [loading, setLoading] = useState(true); // State for loading status
-  const [error, setError] = useState(null);ate for error messages
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchInstallmentsData = async () => {
       try {
         setLoading(true);
         setError(null);
-        const data = await getActualBilling();
-        setInstallments(data);
+        const data = await getActualBilling('2025-08');
+        const uiData = mapPaymentToUi(data);
+        setInstallments(uiData);
         if (data.length > 0) {
-          setSelectedInstallment(data[0].id);
+          setSelectedInstallment(uiData[0]?.tempId ?? null);
         }
-      } catch (err) {
-        console.error('Failed to fetch installments:', err);
-        setError('Could not load installments. Please try again later.');
+      } catch (err: unknown) {
+        if (err instanceof Error) {
+          console.error(err.message);
+        } else {
+          console.error(err);
+        }
+        setError('Could not load installments.');
       } finally {
         setLoading(false);
       }
@@ -40,30 +48,24 @@ export default function PayInstallment() {
     try {
       setLoading(true);
       setError(null);
-      const payload = {
-        installmentId: selectedInstallment,
-        advance: advancePayment ? numToAdvance : 0,
-      };
-
-      await processPayment(payload);
+      await payActualBilling('2025-08');
       alert('Payment successful!');
 
-      setInstallments((prev) => prev.filter((inst) => inst.id !== selectedInstallment));
-      setSelectedInstallment(null); // Clear selection
-      setAdvancePayment(false); // Reset advance payment option
+      setInstallments((prev) => prev.filter((inst) => inst.tempId !== selectedInstallment));
+      setSelectedInstallment(null);
+      setAdvancePayment(false);
+      setNumToAdvance(1);
     } catch (err) {
-      console.error('Error processing payment:', err);
-      setError(
-        'An error occurred while processing your payment. Please check your details and try again.',
-      );
+      console.error(err);
+      setError('Error processing payment.');
     } finally {
-      setLoading(false); // Deactivate loading state
+      setLoading(false);
     }
   };
 
   return (
-    <div>
-      <h1>Pay Installment / Advance Payments</h1>
+    <div className="p-4">
+      <h1 className="text-lg font-bold mb-4">Pay Installment / Advance Payments</h1>
 
       {loading && <p>Loading installments...</p>}
       {error && <p className="text-red-500">{error}</p>}
@@ -75,13 +77,14 @@ export default function PayInstallment() {
           </label>
           <select
             id="installment-select"
-            value={selectedInstallment || ''} // Use '' if null to prevent uncontrolled component error
-            onChange={(e) => setSelectedInstallment(e.target.value)}
+            value={selectedInstallment || ''}
+            onChange={(e) => setSelectedInstallment(Number(e.target.value))}
             className="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md"
           >
             {installments.map((inst) => (
-              <option key={inst.id} value={inst.id}>
-                {inst.description} - $ {inst.value.toFixed(2)} (Due: {inst.dueDate})
+              <option key={inst.tempId} value={inst.tempId}>
+                {inst.productName} - $ {inst.installmentAmount.toFixed(2)} (Due:{' '}
+                {new Date(inst.paymentDate).toLocaleDateString()})
               </option>
             ))}
           </select>
@@ -109,7 +112,7 @@ export default function PayInstallment() {
                 id="num-to-advance"
                 min="1"
                 value={numToAdvance}
-                onChange={(e) => setNumToAdvance(parseInt(e.target.value) || 1)} // Ensure it's at least 1
+                onChange={(e) => setNumToAdvance(parseInt(e.target.value) || 1)}
                 className="mt-1 block w-20 border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm p-2"
               />
             </div>

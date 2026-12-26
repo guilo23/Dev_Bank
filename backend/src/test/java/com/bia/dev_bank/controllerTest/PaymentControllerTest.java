@@ -1,5 +1,10 @@
 package com.bia.dev_bank.controllerTest;
 
+import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
 import com.bia.dev_bank.controller.*;
 import com.bia.dev_bank.dto.payments.*;
 import com.bia.dev_bank.entity.*;
@@ -12,16 +17,12 @@ import java.math.*;
 import java.time.*;
 import java.util.*;
 import org.junit.jupiter.api.*;
-import static org.mockito.Mockito.*;
 import org.springframework.beans.factory.annotation.*;
 import org.springframework.boot.test.autoconfigure.web.servlet.*;
 import org.springframework.security.test.context.support.*;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import org.springframework.test.context.*;
 import org.springframework.test.context.bean.override.mockito.*;
 import org.springframework.test.web.servlet.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(PaymentController.class)
 @ActiveProfiles("test")
@@ -37,9 +38,7 @@ class PaymentControllerTest {
 
   @MockitoBean private CardPaymentsService cardPaymentsService;
 
-  @MockitoBean
-  private CardPaymentsRepository cardPaymentsRepository;
-
+  @MockitoBean private CardPaymentsRepository cardPaymentsRepository;
 
   @Autowired private ObjectMapper objectMapper;
 

@@ -3,6 +3,18 @@ export interface PaymentRequest {
   password: string;
 }
 export interface PaymentResponse {
-  id: number;
-  token: string;
+  cardNumber: string;
+  productName: string;
+  installmentNumber: number
+  installmentAmount: number;
+  paymentDate: Date;
 }
+
+export type PaymentResponseUi = PaymentResponse & {
+  tempId: number;
+};
+        // payments.getCard().getCardNumber(),
+        // payments.getProductName(),
+        // payments.getInstallmentNumber(),
+        // payments.getInstallmentAmount(),
+        // payments.getDueDate());

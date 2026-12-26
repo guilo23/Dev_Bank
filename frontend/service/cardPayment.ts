@@ -37,7 +37,7 @@ export const getActualBilling = async (monthRequest: string): Promise<PaymentRes
     const data: PaymentResponse[] = await response.json();
     console.log(data);
     return data;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error fetching billing:', error);
     throw error;
   }
@@ -103,7 +103,7 @@ export const payActualBilling = async (monthRequest: string): Promise<void> => {
       } catch {}
       throw new Error(errorMessage);
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error creating account:', error);
     throw error;
   }
